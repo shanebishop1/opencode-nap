@@ -7,6 +7,7 @@ export interface NapOptions {
   napOnBlur: boolean
   blurIdleMinutes: number | undefined
   carryDraft: boolean
+  showLastScreen: boolean
   debugLogFile: string | undefined
 }
 
@@ -16,6 +17,7 @@ export const defaults: NapOptions = {
   napOnBlur: false,
   blurIdleMinutes: undefined,
   carryDraft: true,
+  showLastScreen: false,
   debugLogFile: undefined,
 }
 
@@ -30,6 +32,7 @@ const schema = z
     napOnBlur: z.boolean().optional(),
     blurIdleMinutes: minutes.optional(),
     carryDraft: z.boolean().optional(),
+    showLastScreen: z.boolean().optional(),
     debugLogFile: z.string().refine(isAbsolute).optional(),
   })
   .strict()
@@ -40,6 +43,7 @@ const expected: Record<keyof NapOptions, string> = {
   napOnBlur: "must be true or false",
   blurIdleMinutes: "must be a number greater than 0",
   carryDraft: "must be true or false",
+  showLastScreen: "must be true or false",
   debugLogFile: "must be an absolute path",
 }
 
@@ -69,6 +73,7 @@ export function parseOptions(raw: unknown): ParsedOptions {
       napOnBlur: data.napOnBlur ?? defaults.napOnBlur,
       blurIdleMinutes: data.blurIdleMinutes,
       carryDraft: data.carryDraft ?? defaults.carryDraft,
+      showLastScreen: data.showLastScreen ?? defaults.showLastScreen,
       debugLogFile: data.debugLogFile,
     },
   }

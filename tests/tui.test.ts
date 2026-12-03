@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import type { GuardFacts } from "../src/guards.js"
 import { napCard, plainCard } from "../src/card.js"
+import { nappedAt } from "../src/message.js"
 import { readPalette } from "../src/palette.js"
 import { buildStubExec } from "../src/stub.js"
 import { startNap } from "../src/tui.js"
@@ -50,6 +51,7 @@ describe("startNap", () => {
         directory: "/work/project",
         home: "/home/shane",
         version: "2.2.4",
+        napped: nappedAt(fake.now()),
       }),
       wakeOnFocus: false,
       opencodePath: "/opt/opencode/bin/opencode",
@@ -77,26 +79,65 @@ describe("startNap", () => {
       await fake.advance(IDLE_MS + 5_000)
       return cardOf(fake)
     }
-    const withFrame = (width: number, height: number): Setup => ({
+    const white = { r: 1, g: 1, b: 1, a: 1 }
+    const withFrame = (width: number, height: number, setup: Setup = {}): Setup => ({
+      options: { ...options, showLastScreen: true },
+      ...setup,
       edit: context => {
-        const white = { r: 1, g: 1, b: 1, a: 1 }
         const row = (text: string) => ({ spans: [{ text: text.padEnd(width), width, fg: white, bg: white, attributes: 0 }] })
         const lines = Array.from({ length: height }, (_, index) => row(index === 0 ? "last frame" : ""))
         Object.assign(context.renderer, { currentRenderBuffer: { width, height, getSpanLines: () => lines } })
+        setup.edit?.(context)
       },
     })
 
-    it("shows the TUI's last frame under the nap dialog when the renderer has one", async () => {
-      const card = withoutSequences(await cardOf(withFrame(120, 36)))
-      expect(card).toContain("last frame")
-      expect(card).toContain("OpenCode is sleeping")
-      expect(card).toContain("Press any key or click to wake.")
+    it("shows the home screen with the moon, the logo, the session and when it napped by default", async () => {
+      const { fake } = await start()
+      await fake.advance(IDLE_MS + 5_000)
+      const card = withoutSequences(cardOf(fake))
+      for (const text of ["▄▄██▀▀", "█▀▀█", "Fix the flaky test", "/work/project", nappedAt(fake.now()), "Press any key or click to wake."]) {
+        expect(card).toContain(text)
+      }
     })
 
-    it("uses the logo card when the last frame is not the terminal's size", async () => {
-      const card = withoutSequences(await cardOf(withFrame(100, 36)))
-      expect(card).not.toContain("last frame")
-      expect(card).toContain("█▀▀█")
+    it("does not read the last frame unless showLastScreen is on", async () => {
+      let read = false
+      const { fake } = await start({ edit: context => {
+        Object.assign(context.renderer, { currentRenderBuffer: { width: 120, height: 36, getSpanLines: () => { read = true; return [] } } })
+      } })
+      await fake.advance(IDLE_MS + 5_000)
+      expect(read).toBe(false)
+      expect(withoutSequences(cardOf(fake))).toContain("█▀▀█")
+    })
+
+    it("with showLastScreen, shows the TUI's last frame under the nap dialog, and keeps the home screen to retry", async () => {
+      const { fake } = await start(withFrame(120, 36))
+      fake.state.execveError = new Error("E2BIG")
+      await fake.advance(IDLE_MS + 5_000)
+      const [last, home] = fake.execs.map(exec => withoutSequences(exec.env.OPENCODE_NAP_CARD!))
+      for (const text of ["last frame", "OpenCode is sleeping", "Fix the flaky test", nappedAt(fake.now()), "Press any key or click to wake."]) {
+        expect(last).toContain(text)
+      }
+      expect(home).not.toContain("last frame")
+      expect(home).toContain("█▀▀█")
+    })
+
+    it("with showLastScreen, uses the home screen and says why when the frame cannot be shown", async () => {
+      for (const [setup, reason] of [
+        [withFrame(100, 36), "frame not the terminal's size"],
+        [withFrame(120, 36, { edit: context => { context.theme = { ...fakeTheme(), background: { base: { ...white, a: 0 } } } } }), "transparent theme background"],
+        [withFrame(120, 36, { edit: context => {
+          Object.defineProperty(context.renderer, "currentRenderBuffer", { get: () => { throw new Error("gone") } })
+        } }), "reading the frame failed"],
+      ] as const) {
+        const { fake, log } = await start(setup)
+        await fake.advance(IDLE_MS + 5_000)
+        expect(fake.execs).toHaveLength(1)
+        const card = withoutSequences(cardOf(fake))
+        expect(card).not.toContain("last frame")
+        expect(card).toContain("Press any key or click to wake.")
+        expect(messages(log)).toContain(`last screen not shown: ${reason}`)
+      }
     })
 
     it("uses OpenCode's default colours when the theme cannot be read", async () => {
@@ -109,12 +150,13 @@ describe("startNap", () => {
       const { fake } = await start()
       fake.state.size = undefined
       await fake.advance(IDLE_MS + 5_000)
-      expect(cardOf(fake)).toBe(plainCard("Fix the flaky test"))
+      expect(cardOf(fake)).toBe(plainCard("Fix the flaky test", nappedAt(fake.now())))
     })
 
     it("uses the plain text when reading the host throws", async () => {
-      const card = await napCardOf({ edit: context => { Object.defineProperty(context, "app", { get: () => { throw new Error("gone") } }) } })
-      expect(card).toBe(plainCard("Fix the flaky test"))
+      const { fake } = await start({ edit: context => { Object.defineProperty(context, "app", { get: () => { throw new Error("gone") } }) } })
+      await fake.advance(IDLE_MS + 5_000)
+      expect(cardOf(fake)).toBe(plainCard("Fix the flaky test", nappedAt(fake.now())))
     })
   })
 
@@ -251,6 +293,19 @@ describe("startNap", () => {
     const { fake } = await start({ args: ["--server", SERVER_URL, "project"] })
     await fake.advance(IDLE_MS + 5_000)
     expect(fake.execs[0].argv.slice(8)).toEqual(["--server", SERVER_URL, "/work/project", "-s", SESSION_ID])
+  })
+
+  it("ac-exec-fails: an execve with the last screen that throws is tried once with the home screen", async () => {
+    const { fake, log } = await start({ options: { ...options, showLastScreen: true }, edit: context => {
+      const lines = Array.from({ length: 36 }, () => ({ spans: [{ text: " ".repeat(120), width: 120, fg: fakeTheme().text.base, bg: fakeTheme().background.base, attributes: 0 }] }))
+      Object.assign(context.renderer, { currentRenderBuffer: { width: 120, height: 36, getSpanLines: () => lines } })
+    } })
+    fake.state.execveError = new Error("E2BIG")
+    await fake.advance(IDLE_MS + 5_000)
+    expect(fake.execs).toHaveLength(2)
+    expect(fake.execs[0].env.OPENCODE_NAP_CARD).toContain("OpenCode is sleeping")
+    expect(fake.execs[1].env.OPENCODE_NAP_CARD).not.toContain("OpenCode is sleeping")
+    expect(messages(log)).toEqual(["watching", "terminal title setting unknown", "napping", "last screen not shown: exec failed", "off: exec failed"])
   })
 
   it("ac-exec-fails: an execve that throws turns the plugin off without a retry", async () => {

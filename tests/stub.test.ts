@@ -242,12 +242,13 @@ describe("stub under a terminal", () => {
     expect(lines.filter(line => line.trim().includes(" "))).toEqual([])
   })
 
-  it("ac-terminal-clean: clears the card's colours and screen before OpenCode starts", async () => {
+  it("ac-terminal-clean: clears the card's colours, screen and autowrap off before OpenCode starts", async () => {
     const run = await runStub({}, wakeSteps([{ send: SPACE }]))
     const woken = run.output.slice(run.output.indexOf(ARMED))
+    const reset = `${ESC}[0m${ESC}[?25h${ESC}[?7h${ESC}[2J${ESC}[H`
     expect(woken).toContain(`${ESC}[?1000l${ESC}[?1006l`)
-    expect(woken.indexOf(`${ESC}[0m${ESC}[?25h${ESC}[2J${ESC}[H`)).toBeGreaterThan(woken.indexOf(`${ESC}[?1000l`))
-    expect(woken.indexOf(`${ESC}[0m${ESC}[?25h${ESC}[2J${ESC}[H`)).toBeLessThan(woken.indexOf("@@READY@@"))
+    expect(woken.indexOf(reset)).toBeGreaterThan(woken.indexOf(`${ESC}[?1000l`))
+    expect(woken.indexOf(reset)).toBeLessThan(woken.indexOf("@@READY@@"))
   })
 
   it("ac-wake-key: a key wakes OpenCode with exactly its arguments and environment", async () => {
@@ -334,6 +335,8 @@ describe("stub under a terminal", () => {
     expect(after).toContain(`Cannot wake: ${missing} is not executable.`)
     expect(after).toContain(`  ${resumeCommand(missing, args)}\r\n`)
     expect(after.indexOf(`${ESC}[?1000l${ESC}[?1006l`)).toBeLessThan(after.indexOf("Cannot wake"))
+    expect(after.indexOf(`${ESC}[?7h`)).toBeGreaterThan(0)
+    expect(after.indexOf(`${ESC}[?7h`)).toBeLessThan(after.indexOf("Cannot wake"))
   })
 
   it("ac-binary-missing: a directory or a file without the execute bit counts as missing", async () => {

@@ -3,7 +3,7 @@ import { plainCard } from "../src/card.js"
 import { FRAME_CARD_BUDGET } from "../src/frame-card.js"
 import { buildStubExec } from "../src/stub.js"
 import {
-  callApi, cleanup, cliVersion, createScratch, createSession, e2eEnabled, startCommand, startServer, startTuiWith, stopTuis, type Scratch,
+  callApi, cleanup, cliVersion, createScratch, e2eEnabled, startCommand, startServer, startTuiWith, stopTuis, type Scratch,
 } from "./e2e/harness.js"
 import { NapRun, SPACE, stripEscapesSince, waitUntil, Watch } from "./e2e/nap-run.js"
 import { processTree } from "./e2e/processes.js"
@@ -67,38 +67,69 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
     expect(lastTitle(again.slice(again.lastIndexOf("\x1b[?1049l"))), await run.context()).toBe(`OC | ${title}`)
   }, 90_000)
 
-  it("shows the last frame under the nap dialog and costs the napping shell no memory", async () => {
+  it("shows the home screen with the moon, the session and when it napped, and costs the napping shell no memory", async () => {
     const watch = await Watch.configure(scratch, "card", napOptions)
-    const sessionID = await createSession(scratch, server.url)
-    const tui = await startTuiWith(scratch, "card", ["--server", server.url, "-s", sessionID, scratch.project])
+    const title = "Fix the flaky test"
+    const created = await callApi(scratch, server.url, "POST", "/api/session", { title })
+    const tui = await startTuiWith(scratch, "card", ["--server", server.url, "-s", created.data.id, scratch.project])
     const run = new NapRun(tui, watch)
     await run.waitForWatching(1)
 
     const napped = await run.waitForNap(NAP_TIMEOUT_MS)
     const drawn = stripEscapes(tui.output().slice(tui.output().lastIndexOf("\x1b[2J")))
-    expect(drawn, await run.context()).toContain("OpenCode is sleeping")
+    expect(drawn, await run.context()).toContain("▄▄██▀▀")
+    expect(drawn).toContain("█▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█")
+    expect(drawn).toContain(title)
+    expect(drawn).toMatch(/Napped \S+ \d/)
     expect(drawn).toContain("Napping to save memory. Press any key or click to wake.")
     expect(drawn).toContain("Sessions keep running in the background.")
-    // The session screen the window showed is still there, around the dialog.
+    // Long scratch paths are cut to their last segments, so only the end is certain.
     expect(drawn).toContain("/project")
+    expect(drawn).toContain(cliVersion)
+    expect(drawn).not.toContain("OpenCode is sleeping")
     // The stub prints once and waits: one shell and its reader, nothing else,
     // and the shell that waits no longer carries the card.
     expect(napped.count).toBe(2)
     expect((await processTree(tui.pid)).leader).not.toContain("█")
+    if (process.platform === "linux") expect(await Bun.file(`/proc/${tui.pid}/environ`).text()).not.toContain("OPENCODE_NAP_CARD")
 
     await Bun.sleep(1_000)
     expect((await processTree(tui.pid)).leaderRssKiB, await run.context()).toBeLessThan(NAPPED_LEADER_KIB)
-    // The largest card a frame may make, against the 0.1.1 plain text, in one environment.
+    // The largest card a last screen may make, against the 0.1.1 plain text, in one environment.
     const rich = `\x1b[0m${"x".repeat(FRAME_CARD_BUDGET - 4)}`
-    const [withCard, plain] = [await stubRss("card-stub", rich), await stubRss("plain-stub", plainCard(""))]
+    const [withCard, plain] = [await stubRss("card-stub", rich), await stubRss("plain-stub", plainCard("", ""))]
     console.log(`napped sh RSS: ${withCard} KiB with the card, ${plain} KiB with plain text (${withCard - plain} KiB more)`)
     expect(withCard - plain).toBeLessThan(RSS_BUDGET_KIB)
 
     const offset = tui.output().length
     const spaceAt = await run.wake(SPACE)
     await run.waitForInteractive(spaceAt)
-    // The card's colours, hidden cursor and screen are cleared before OpenCode starts.
-    expect(tui.output().slice(offset)).toContain("\x1b[0m\x1b[?25h\x1b[2J\x1b[H")
+    // The card's colours, hidden cursor, autowrap and screen are reset before OpenCode starts.
+    expect(tui.output().slice(offset)).toContain("\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x1b[H")
     expect(stripEscapesSince(tui, offset)).not.toContain("Press any key or click to wake.")
   }, 180_000)
+
+  it("with showLastScreen, shows the last screen under the nap dialog", async () => {
+    const watch = await Watch.configure(scratch, "last", { ...napOptions, showLastScreen: true })
+    const title = "Fix the flaky test"
+    const created = await callApi(scratch, server.url, "POST", "/api/session", { title })
+    const tui = await startTuiWith(scratch, "last", ["--server", server.url, "-s", created.data.id, scratch.project])
+    const run = new NapRun(tui, watch)
+    await run.waitForWatching(1)
+
+    await run.waitForNap(NAP_TIMEOUT_MS)
+    const drawn = stripEscapes(tui.output().slice(tui.output().lastIndexOf("\x1b[2J")))
+    expect(drawn, await run.context()).toContain("OpenCode is sleeping")
+    expect(drawn).toContain("▄▄██▀▀")
+    expect(drawn).toContain(title)
+    expect(drawn).toMatch(/Napped \S+ \d/)
+    expect(drawn).toContain("Napping to save memory. Press any key or click to wake.")
+    // The session screen the window showed is still there, around the dialog.
+    expect(drawn).toContain("/project")
+    expect(drawn).not.toContain("█▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█")
+    expect((await processTree(tui.pid)).leaderRssKiB, await run.context()).toBeLessThan(NAPPED_LEADER_KIB)
+
+    const spaceAt = await run.wake(SPACE)
+    await run.waitForInteractive(spaceAt)
+  }, 120_000)
 })
