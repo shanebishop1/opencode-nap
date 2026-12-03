@@ -1,7 +1,6 @@
 import { buildWakeArgs, type Route } from "./argv.js"
 import { dropAddedServer, namesServer, serviceFile } from "./service.js"
 import { buildStubExec } from "./stub.js"
-import { fallbackTerminalTitle } from "./terminal-title.js"
 
 export type Execve = (file: string, argv: string[], env: NodeJS.ProcessEnv) => void
 
@@ -38,10 +37,10 @@ export interface ParkInput {
   /** The version of the server this window is attached to, when known. */
   serverVersion?: string
   session: (sessionID: string) => SessionFacts
-  /** The last live title, or an empty string when title updates are disabled. */
-  terminalTitle?: string
   /** Builds the nap screen the stub prints. */
   card: (session: SessionFacts) => string
+  /** The terminal title the stub sets again, or an empty string for none. */
+  terminalTitle?: (session: SessionFacts) => string
   /** Whether regaining focus wakes the nap, as well as a key or click. */
   wakeOnFocus: boolean
   /** Synchronously saves the draft; returns extra environment for the woken TUI, or a deferral. */
@@ -73,7 +72,7 @@ export function park(input: ParkInput): ParkResult {
 
   const stub = buildStubExec({
     card: input.card(session),
-    terminalTitle: input.terminalTitle ?? fallbackTerminalTitle(input.route, session.title),
+    title: input.terminalTitle?.(session),
     wakeOnFocus: input.wakeOnFocus,
     opencodePath: input.opencodePath,
     service: !namesServer(wake.args) && input.serverVersion
@@ -83,7 +82,7 @@ export function park(input: ParkInput): ParkResult {
   })
   input.onExec?.(route)
   try {
-    input.execve(stub.file, stub.argv, { ...started.env, ...extraEnv })
+    input.execve(stub.file, stub.argv, { ...started.env, ...extraEnv, ...stub.env })
   } catch (error) {
     return { status: "exec-failed", error }
   }

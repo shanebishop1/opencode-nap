@@ -40,8 +40,8 @@ const RESET_SEQUENCES = [
 const resumeCommand = (opencodePath: string, args: string[]): string =>
   [opencodePath, ...args].map(word => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`)).join(" ")
 
-interface Step { expect?: string; send?: string; sleep?: number; run?: () => void }
-interface FakeResult { argv: string[]; stdin: string; markKept: boolean; password: string | null; napServer: string | null }
+interface Step { expect?: string; send?: string; sleep?: number; run?: (pid: number) => void }
+interface FakeResult { argv: string[]; stdin: string; markKept: boolean; password: string | null; napServer: string | null; handoff: string[] }
 interface Run { output: string; status: number | null; timedOut: boolean; fake?: FakeResult }
 
 // Above a run's own 6 s limit, so a hung stub is killed and reported.
@@ -74,7 +74,7 @@ const sleep = (ms: number) => new Promise(done => setTimeout(done, ms))
 async function runStub(
   input: {
     card?: string
-    terminalTitle?: string
+    title?: string
     wakeOnFocus?: boolean
     opencodePath?: string
     service?: { file: string; version: string }
@@ -86,7 +86,7 @@ async function runStub(
 ): Promise<Run> {
   const exec = buildStubExec({
     card: input.card ?? CARD,
-    terminalTitle: input.terminalTitle,
+    title: input.title,
     wakeOnFocus: input.wakeOnFocus ?? false,
     opencodePath: input.opencodePath ?? opencode,
     service: input.service,
@@ -94,7 +94,7 @@ async function runStub(
   })
   const pty = await startPty({
     command: [exec.file, ...exec.argv.slice(1)],
-    env: { ...process.env, NAP_TEST_MARK: MARK, ...input.env } as Record<string, string>,
+    env: { ...process.env, NAP_TEST_MARK: MARK, ...input.env, ...exec.env } as Record<string, string>,
     cwd: dir,
     outputFile: join(dir, `run-${++runs}.out`),
   })
@@ -103,7 +103,7 @@ async function runStub(
   try {
     let seen = 0
     for (const step of steps) {
-      step.run?.()
+      step.run?.(pty.pid)
       if (step.send !== undefined) pty.write(step.send)
       if (step.sleep !== undefined) await sleep(step.sleep)
       if (step.expect === undefined) continue
@@ -133,9 +133,10 @@ function napOutput(run: Run): string {
 }
 
 describe("buildStubExec", () => {
-  it("passes every value as a positional argument after the script", () => {
+  it("passes every value as a positional argument after the script, and the card and title in the environment", () => {
     const exec = buildStubExec({
       card: "My session",
+      title: "OC | My title",
       wakeOnFocus: true,
       opencodePath: "/opt/opencode",
       args: ["-s", "ses_1", "$(touch x)"],
@@ -143,8 +144,9 @@ describe("buildStubExec", () => {
 
     expect(exec.file).toBe("/bin/sh")
     expect(exec.argv).toEqual([
-      "sh", "-c", STUB_SCRIPT, "sh", "My session", "focus", "/opt/opencode", "", "", "-s", "ses_1", "$(touch x)",
+      "sh", "-c", STUB_SCRIPT, "sh", "focus", "/opt/opencode", "", "", "-s", "ses_1", "$(touch x)",
     ])
+    expect(exec.env).toEqual({ OPENCODE_NAP_CARD: "My session", OPENCODE_NAP_TITLE: "OC | My title" })
     expect(STUB_SCRIPT).not.toContain("My session")
   })
 
@@ -192,11 +194,33 @@ describe("stub under a terminal", () => {
     expect(napOutput(run)).toContain(`${ESC}[H${card}${ESC}[?1000h`)
   })
 
-  it("replays the title as text after the screen reset and before the card", async () => {
-    const terminalTitle = "  100% café $HOME\x00\x07\x1b\\\x9c\x7f\n"
-    const run = await runStub({ terminalTitle }, wakeSteps([{ send: SPACE }]))
+  it("sets the title as text after the screen reset and before the card", async () => {
+    const title = "  100% café $HOME \\033 %s"
+    const run = await runStub({ title }, wakeSteps([{ send: SPACE }]))
     expect(run.timedOut).toBe(false)
-    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;  100% café $HOME   \\   \x07${CARD}${ARMED}`)
+    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ARMED}`)
+  })
+
+  it("sets no title when there is none", async () => {
+    const run = await runStub({}, wakeSteps([{ send: SPACE }]))
+    expect(napOutput(run)).not.toContain(`${ESC}]`)
+  })
+
+  it("keeps the card and title out of the waiting shell and the woken OpenCode", async () => {
+    const secret = "nap-private-marker"
+    let waiting = ""
+    // Linux shows a process's environment in /proc; ps shows its arguments everywhere.
+    const steps = wakeSteps([{ run: pid => {
+      waiting = Bun.spawnSync(["ps", "-o", "args=", "-p", String(pid)]).stdout.toString()
+      if (process.platform === "linux") waiting += readFileSync(`/proc/${pid}/environ`, "latin1")
+    } }, { send: SPACE }])
+    const run = await runStub({ card: `card ${secret}`, title: `title ${secret}` }, steps)
+    expect(napOutput(run)).toContain(`card ${secret}`)
+    expect(waiting).toContain("sh")
+    if (process.platform === "linux") expect(waiting).toContain(MARK)
+    expect(waiting).not.toContain(secret)
+    expect(run.fake?.handoff).toEqual([])
+    expect(run.fake?.markKept).toBe(true)
   })
 
   it("ac-terminal-clean: clears the card's colours and screen before OpenCode starts", async () => {

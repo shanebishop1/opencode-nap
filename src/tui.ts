@@ -14,7 +14,7 @@ import { decide } from "./policy.js"
 import { probe } from "./probe.js"
 import { probePrompt } from "./prompt.js"
 import { realProcess, type NapProcess } from "./process.js"
-import { terminalTitleDisabled, watchTerminalTitle } from "./terminal-title.js"
+import { napTitle, terminalTitleSetting, watchTerminalTitle } from "./terminal-title.js"
 
 // How soon to try again after a nap was skipped at nap time.
 const SKIP_RETRY_MS = 5_000
@@ -145,12 +145,16 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
         env: proc.env(),
         home: proc.home,
         serverVersion,
-        terminalTitle: liveTitle ?? (terminalTitleDisabled(context) ? "" : undefined),
         session: sessionID => {
           const session = host.data.session.get(sessionID)
           return { title: session?.title, directory: session?.location?.directory }
         },
         card: session => hostCard(context, proc, session),
+        terminalTitle: session => {
+          const setting = terminalTitleSetting(context)
+          if (setting === "unknown") log.once("terminal title setting unknown")
+          return napTitle({ setting, live: liveTitle, route, sessionTitle: session.title })
+        },
         // Coming back wakes a window that napped while you were away from it;
         // one that napped while focused waits for a key or click.
         wakeOnFocus: focus?.state().focus === "unfocused",

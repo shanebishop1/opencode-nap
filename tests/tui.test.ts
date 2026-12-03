@@ -29,6 +29,8 @@ async function start(setup: Setup = {}) {
 }
 
 const messages = (log: ReturnType<typeof fakeLog>) => log.entries.map(entry => entry.message)
+const cardOf = (fake: ReturnType<typeof fakeProcess>) => fake.execs[0].env.OPENCODE_NAP_CARD!
+const titleOf = (fake: ReturnType<typeof fakeProcess>) => fake.execs[0].env.OPENCODE_NAP_TITLE
 
 describe("startNap", () => {
   it("ac-idle-nap: execs the stub with the wake command line and the TUI's environment once idle", async () => {
@@ -49,37 +51,35 @@ describe("startNap", () => {
         home: "/home/shane",
         version: "2.2.4",
       }),
-      terminalTitle: "OC | Fix the flaky test",
       wakeOnFocus: false,
       opencodePath: "/opt/opencode/bin/opencode",
       args: ["--server", SERVER_URL, "-s", SESSION_ID],
     })
-    expect(fake.execs[0]).toEqual({ file: "/bin/sh", argv: expected.argv, env: { PATH: "/usr/bin", OPENCODE_PASSWORD: "secret" } })
+    expect(fake.execs[0]).toEqual({ file: "/bin/sh", argv: expected.argv, env: { PATH: "/usr/bin", OPENCODE_PASSWORD: "secret", ...expected.env } })
     expect(log.entries.find(entry => entry.message === "napping")?.detail).toEqual({
       rule: "idle",
       route: { type: "session", sessionID: SESSION_ID },
     })
   })
 
-  it("ac-home-route: naps on a non-session route without -s and uses the OpenCode title", async () => {
+  it("ac-home-route: naps on a non-session route without -s or a title", async () => {
     const { fake } = await start({ edit: context => { context.route = { type: "home" } } })
     await fake.advance(IDLE_MS + 5_000)
-    const [card, ...rest] = fake.execs[0].argv.slice(4)
-    expect(rest).toEqual(["keys", "/opt/opencode/bin/opencode", "", "", "--server", SERVER_URL])
-    expect(card).toStartWith("\x1b]0;OpenCode\x07")
+    expect(fake.execs[0].argv.slice(4)).toEqual(["keys", "/opt/opencode/bin/opencode", "", "", "--server", SERVER_URL])
+    const card = cardOf(fake)
     expect(withoutSequences(card)).toContain("Press any key or click to wake.")
     expect(withoutSequences(card)).toContain("/work/project")
   })
 
   describe("the nap card falls back instead of stopping the nap", () => {
-    const cardOf = async (setup: Setup) => {
+    const napCardOf = async (setup: Setup) => {
       const { fake } = await start(setup)
       await fake.advance(IDLE_MS + 5_000)
-      return fake.execs[0].argv[4]
+      return cardOf(fake)
     }
 
     it("uses OpenCode's default colours when the theme cannot be read", async () => {
-      const card = await cardOf({ edit: context => { context.theme = undefined } })
+      const card = await napCardOf({ edit: context => { context.theme = undefined } })
       expect(card).toContain(";48;2;10;10;10m")
       expect(withoutSequences(card)).toContain("Press any key or click to wake.")
     })
@@ -88,65 +88,80 @@ describe("startNap", () => {
       const { fake } = await start()
       fake.state.size = undefined
       await fake.advance(IDLE_MS + 5_000)
-      expect(fake.execs[0].argv[4]).toBe("\x1b]0;OC | Fix the flaky test\x07" + plainCard("Fix the flaky test"))
+      expect(cardOf(fake)).toBe(plainCard("Fix the flaky test"))
     })
 
     it("uses the plain text when reading the host throws", async () => {
-      const card = await cardOf({ edit: context => { Object.defineProperty(context, "app", { get: () => { throw new Error("gone") } }) } })
-      expect(card).toBe("\x1b]0;OC | Fix the flaky test\x07" + plainCard("Fix the flaky test"))
+      const card = await napCardOf({ edit: context => { Object.defineProperty(context, "app", { get: () => { throw new Error("gone") } }) } })
+      expect(card).toBe(plainCard("Fix the flaky test"))
     })
   })
 
-  it("replays the last successful renderer title and restores the setter on cleanup", async () => {
-    const fake = fakeProcess()
-    const context = fakeContext(fake.stdin)
-    const setter = function (this: unknown, title: string) {
-      expect(this).toBe(context.renderer)
-      if (title === "rejected") throw new Error(title)
-    }
-    const renderer = Object.assign(context.renderer, { setTerminalTitle: setter })
-    const cleanup = startNap(context, options, fakeLog(), fake.proc)
-    renderer.setTerminalTitle("first")
-    renderer.setTerminalTitle("Live  title")
-    expect(() => renderer.setTerminalTitle("rejected")).toThrow("rejected")
-    await fake.advance(IDLE_MS + 5_000)
-    expect(fake.execs[0].argv[4]).toStartWith("\x1b]0;Live  title\x07")
-    cleanup()
-    expect(renderer.setTerminalTitle).toBe(setter)
-  })
-
-  it("leaves the terminal title alone when OpenCode cleared or disabled it", async () => {
-    const cleared = await start({ edit: context => {
+  describe("the terminal title", () => {
+    const withSetter = (setting?: "Enable terminal title" | "Disable terminal title") => (context: ReturnType<typeof fakeContext>) => {
       Object.assign(context.renderer, { setTerminalTitle: () => {} })
-    } })
-    const renderer = cleared.context.renderer as typeof cleared.context.renderer & { setTerminalTitle(title: string): void }
-    renderer.setTerminalTitle("")
-    const disabled = await start({ edit: context => {
-      Object.assign(context, { keymap: { commands: () => [{ id: "terminal.title.toggle", title: "Enable terminal title" }] } })
-    } })
-    for (const { fake } of [cleared, disabled]) {
-      await fake.advance(IDLE_MS + 5_000)
-      expect(fake.execs[0].argv[4]).not.toContain("\x1b]0;")
+      if (setting) Object.assign(context, { keymap: { commands: () => [{ id: "terminal.title.toggle", title: setting }] } })
     }
+    const setTitle = (context: ReturnType<typeof fakeContext>, title: string) =>
+      (context.renderer as unknown as { setTerminalTitle(title: string): void }).setTerminalTitle(title)
+
+    it("sets the last successful renderer title again and restores the setter on cleanup", async () => {
+      const fake = fakeProcess()
+      const context = fakeContext(fake.stdin)
+      const setter = function (this: unknown, title: string) {
+        expect(this).toBe(context.renderer)
+        if (title === "rejected") throw new Error(title)
+      }
+      const renderer = Object.assign(context.renderer, { setTerminalTitle: setter })
+      const cleanup = startNap(context, options, fakeLog(), fake.proc)
+      renderer.setTerminalTitle("first")
+      renderer.setTerminalTitle("Live  title")
+      expect(() => renderer.setTerminalTitle("rejected")).toThrow("rejected")
+      await fake.advance(IDLE_MS + 5_000)
+      expect(titleOf(fake)).toBe("Live  title")
+      cleanup()
+      expect(renderer.setTerminalTitle).toBe(setter)
+    })
+
+    it("stands in the route's title after a wake only while titles are known to be on", async () => {
+      const on = await start({ edit: withSetter("Disable terminal title") })
+      const unknown = await start({ edit: withSetter() })
+      await on.fake.advance(IDLE_MS + 5_000)
+      await unknown.fake.advance(IDLE_MS + 5_000)
+      expect(titleOf(on.fake)).toBe("OC | Fix the flaky test")
+      expect(titleOf(unknown.fake)).toBe("")
+      expect(messages(unknown.log)).toContain("terminal title setting unknown")
+    })
+
+    it("sets none when OpenCode cleared it or titles are off, even after one was seen", async () => {
+      const cleared = await start({ edit: withSetter("Disable terminal title") })
+      setTitle(cleared.context, "")
+      const disabled = await start({ edit: withSetter("Enable terminal title") })
+      setTitle(disabled.context, "OC | Fix the flaky test")
+      for (const { fake } of [cleared, disabled]) {
+        await fake.advance(IDLE_MS + 5_000)
+        expect(titleOf(fake)).toBe("")
+      }
+    })
   })
 
   it("ac-focus-wake: a nap taken while unfocused wakes on focus, whichever rule took it", async () => {
     const away = await start()
     away.context.renderer.emit("blur")
     await away.fake.advance(IDLE_MS + 5_000)
-    expect(away.fake.execs[0].argv[5]).toBe("focus")
+    expect(away.fake.execs[0].argv[4]).toBe("focus")
 
     const here = await start()
     here.context.renderer.emit("focus")
     await here.fake.advance(IDLE_MS + 5_000)
-    expect(here.fake.execs[0].argv[5]).toBe("keys")
+    expect(here.fake.execs[0].argv[4]).toBe("keys")
   })
 
   it("ac-focus-startup: a focus report received before setup still selects the correct wake mode", async () => {
     for (const focused of [false, true]) {
       const { fake, cleanup } = await start({ edit: context => { Object.assign(context.renderer, { _terminalFocusState: focused }) } })
       await fake.advance(IDLE_MS + 5_000)
-      expect(fake.execs[0].argv[5]).toBe(focused ? "keys" : "focus")
+      expect(fake.execs[0].argv[4]).toBe(focused ? "keys" : "focus")
       cleanup()
     }
   })
@@ -158,7 +173,7 @@ describe("startNap", () => {
     cleanup()
     const stop = startNap(context, options, fakeLog(), fake.proc)
     await fake.advance(IDLE_MS + 5_000)
-    expect(fake.execs[0].argv[5]).toBe("focus")
+    expect(fake.execs[0].argv[4]).toBe("focus")
     stop()
     expect(context.renderer.count() + context.renderer.keyInput.count() + fake.stdin.count()).toBe(0)
   })
@@ -177,7 +192,7 @@ describe("startNap", () => {
       expect(fake.execs).toHaveLength(0)
       answer({ pid: 200, version: "2.2.4" })
       await fake.advance(IDLE_MS + 5_000)
-      expect(fake.execs[0].argv[5]).toBe(refocus ? "keys" : "focus")
+      expect(fake.execs[0].argv[4]).toBe(refocus ? "keys" : "focus")
       cleanup()
     }
   })
@@ -185,7 +200,7 @@ describe("startNap", () => {
   it("ac-service-attach: a window on the background service naps with its registration and server version", async () => {
     const { fake } = await start({ args: ["-s", SESSION_ID] })
     await fake.advance(IDLE_MS + 5_000)
-    expect(fake.execs[0].argv.slice(5)).toEqual([
+    expect(fake.execs[0].argv.slice(4)).toEqual([
       "keys", "/opt/opencode/bin/opencode", "/home/shane/.local/state/opencode/service.json", "2.2.4", "-s", SESSION_ID,
     ])
   })
@@ -193,7 +208,7 @@ describe("startNap", () => {
   it("makes a relative directory argument absolute", async () => {
     const { fake } = await start({ args: ["--server", SERVER_URL, "project"] })
     await fake.advance(IDLE_MS + 5_000)
-    expect(fake.execs[0].argv.slice(9)).toEqual(["--server", SERVER_URL, "/work/project", "-s", SESSION_ID])
+    expect(fake.execs[0].argv.slice(8)).toEqual(["--server", SERVER_URL, "/work/project", "-s", SESSION_ID])
   })
 
   it("ac-exec-fails: an execve that throws turns the plugin off without a retry", async () => {

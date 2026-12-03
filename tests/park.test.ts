@@ -30,6 +30,7 @@ describe("park", () => {
       serverVersion: "2.2.7",
       session: () => ({ title: "Title", directory: "/work/project" }),
       card: session => `card for ${String(session.title)} in ${String(session.directory)}`,
+      terminalTitle: session => `OC | ${String(session.title)}`,
       wakeOnFocus: false,
       stillDue: () => true,
       execve: (...args) => {
@@ -40,34 +41,17 @@ describe("park", () => {
     }
   }
 
-  it("execs the stub with the card, the wake command line and the environment", () => {
+  it("execs the stub with the card, the title, the wake command line and the environment", () => {
     const parkInput = input()
     expect(park(parkInput)).toEqual({ status: "exec-failed", error: new Error("ENOENT") })
-    const stub = buildStubExec({ card: "card for Title in /work/project", terminalTitle: "OC | Title", wakeOnFocus: false, opencodePath: "/bin/opencode", args: ["--server", "http://127.0.0.1:1", "/abs/project", "-s", "ses_a"] })
-    expect(parkInput.calls).toEqual([[stub.file, stub.argv, { PATH: "/usr/bin" }]])
+    const stub = buildStubExec({ card: "card for Title in /work/project", title: "OC | Title", wakeOnFocus: false, opencodePath: "/bin/opencode", args: ["--server", "http://127.0.0.1:1", "/abs/project", "-s", "ses_a"] })
+    expect(parkInput.calls).toEqual([[stub.file, stub.argv, { PATH: "/usr/bin", ...stub.env }]])
   })
 
-  it("builds the card without session facts on a route that is not a session", () => {
+  it("builds the card and title without session facts on a route that is not a session", () => {
     const parkInput = input({ route: { type: "home" }, session: () => { throw new Error("unexpected lookup") } })
     park(parkInput)
-    expect((parkInput.calls[0][1] as string[])[4]).toBe("\x1b]0;OpenCode\x07card for undefined in undefined")
-  })
-
-  it("uses OpenCode's route title when no live title was captured", () => {
-    for (const [title, expected] of [
-      [undefined, "OpenCode"],
-      ["New session - 2026-11-27T10:00:00.000Z", "OpenCode"],
-      ["Child session - 2026-11-27T10:00:00.000Z", "OpenCode"],
-      ["a".repeat(40), `OC | ${"a".repeat(40)}`],
-      ["a".repeat(41), `OC | ${"a".repeat(37)}…`],
-    ]) {
-      const parkInput = input({ session: () => ({ title }) })
-      park(parkInput)
-      expect((parkInput.calls[0][1] as string[])[4]).toStartWith(`\x1b]0;${expected}\x07`)
-    }
-    const plugin = input({ route: { type: "plugin", id: "x", name: "Review" } })
-    park(plugin)
-    expect((plugin.calls[0][1] as string[])[4]).toStartWith("\x1b]0;OC | Review\x07")
+    expect(parkInput.calls[0][2]).toMatchObject({ OPENCODE_NAP_CARD: "card for undefined in undefined", OPENCODE_NAP_TITLE: "OC | undefined" })
   })
 
   it("skips when the wake command line cannot be built", () => {
@@ -79,7 +63,7 @@ describe("park", () => {
   it("merges the environment from beforeNap", () => {
     const parkInput = input({ beforeNap: () => ({ EXTRA: "yes" }) })
     park(parkInput)
-    expect(parkInput.calls[0][2]).toEqual({ PATH: "/usr/bin", EXTRA: "yes" })
+    expect(parkInput.calls[0][2]).toMatchObject({ PATH: "/usr/bin", EXTRA: "yes" })
   })
 
   it("skips with the reason a beforeNap deferral gives", () => {
@@ -115,7 +99,7 @@ describe("park", () => {
     expect(park(input({ execve: () => {} }))).toEqual({ status: "exec-failed", error: new Error("execve returned") })
   })
 
-  const stubArgs = (parkInput: ReturnType<typeof input>) => (parkInput.calls[0][1] as string[]).slice(5)
+  const stubArgs = (parkInput: ReturnType<typeof input>) => (parkInput.calls[0][1] as string[]).slice(4)
 
   it("ac-service-attach: a window on the background service gives the stub its registration and version", () => {
     const parkInput = input({ args: ["project"] })
@@ -140,6 +124,6 @@ describe("park", () => {
     })
     park(parkInput)
     expect(stubArgs(parkInput)).toEqual(["keys", "/bin/opencode", "/state/opencode/service.json", "2.2.7", "/abs/project", "-s", "ses_a"])
-    expect(parkInput.calls[0][2]).toEqual({ PATH: "/usr/bin", XDG_STATE_HOME: "/state" })
+    expect(parkInput.calls[0][2]).toEqual({ PATH: "/usr/bin", XDG_STATE_HOME: "/state", OPENCODE_NAP_CARD: "card for Title in /work/project", OPENCODE_NAP_TITLE: "OC | Title" })
   })
 })

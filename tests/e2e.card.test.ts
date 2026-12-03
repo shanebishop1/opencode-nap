@@ -21,7 +21,7 @@ let server: { process: PtyProcess; url: string }
 /** The shell's resident memory once a stub with this card is napping, started like the others in this run. */
 async function stubRss(name: string, card: string): Promise<number> {
   const stub = buildStubExec({ card, wakeOnFocus: false, opencodePath: "/bin/true", args: [] })
-  const pty = await startCommand(scratch, name, [stub.file, ...stub.argv.slice(1)])
+  const pty = await startCommand(scratch, name, [stub.file, ...stub.argv.slice(1)], { env: { ...scratch.env, ...stub.env } })
   await waitUntil(() => (pty.output().includes("\x1b[?1000h") ? true : undefined), 10_000, `the ${name} stub to wait for a key`)
   await waitUntil(async () => ((await processTree(pty.pid)).count >= 2 ? true : undefined), 5_000, `the ${name} stub's reader`)
   await Bun.sleep(500)
@@ -38,7 +38,7 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
 
   afterAll(cleanup, 60_000)
 
-  it("replays the live terminal title after leaving the alternate screen for a nap", async () => {
+  it("sets the terminal title again after leaving the alternate screen, before and after a wake", async () => {
     const watch = await Watch.configure(scratch, "title", { idleMinutes: 5 / 60 })
     const title = "Fix the flaky test"
     const created = await callApi(scratch, server.url, "POST", "/api/session", { title })
@@ -57,7 +57,14 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
     const nap = output.lastIndexOf("\x1b[?1049l")
     expect(lastTitle(output.slice(0, nap))).toBe(custom)
     expect(lastTitle(output.slice(nap))).toBe(custom)
-  }, 60_000)
+
+    // The woken TUI sets its title before the plugin starts, so the plugin
+    // stands in the session's title, which it may do as titles are on.
+    await run.waitForInteractive(await run.wake(SPACE), 30_000)
+    await run.waitForNap(NAP_TIMEOUT_MS)
+    const again = tui.output()
+    expect(lastTitle(again.slice(again.lastIndexOf("\x1b[?1049l"))), await run.context()).toBe(`OC | ${title}`)
+  }, 90_000)
 
   it("shows the logo and message and costs the napping shell no memory", async () => {
     const watch = await Watch.configure(scratch, "card", napOptions)
