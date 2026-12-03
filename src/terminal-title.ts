@@ -38,7 +38,7 @@ export function watchTerminalTitle(renderer: unknown, onTitle: (title: string) =
   }
 }
 
-export type TitleSetting = "enabled" | "disabled" | "unknown"
+type TitleSetting = "enabled" | "disabled" | "unknown"
 
 /**
  * OpenCode's terminal title setting. The plugin context has no TUI config,
@@ -47,11 +47,11 @@ export type TitleSetting = "enabled" | "disabled" | "unknown"
  */
 export function terminalTitleSetting(context: unknown): TitleSetting {
   try {
-    const commands: unknown = read(context, "keymap.commands")
-    if (typeof commands !== "function") return "unknown"
-    const list: unknown = commands()
+    const keymap = read(context, "keymap")
+    if (!isObject(keymap) || typeof keymap.commands !== "function") return "unknown"
+    const list: unknown = keymap.commands()
     if (!Array.isArray(list)) return "unknown"
-    const toggle = read(list.find(command => read(command, "id") === "terminal.title.toggle"), "title")
+    const toggle = read(list.find(command => (read(command, "id") ?? read(command, "name")) === "terminal.title.toggle"), "title")
     if (toggle === "Disable terminal title") return "enabled"
     if (toggle === "Enable terminal title") return "disabled"
     return "unknown"
@@ -62,15 +62,32 @@ export function terminalTitleSetting(context: unknown): TitleSetting {
 
 const DEFAULT_SESSION_TITLE = /^(New session|Child session) - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
-/** OpenCode's title for a route, as its route title effect builds it. */
+// The text, cut to `max - 3` code points and an ellipsis when it has more
+// than `max`, without splitting all of a long text into code points.
+function firstChars(text: string, max: number): string {
+  const chars: string[] = []
+  for (const char of text) {
+    if (chars.length === max) return chars.slice(0, max - 3).join("") + "…"
+    chars.push(char)
+  }
+  return text
+}
+
+// A plugin route's name is not cut by OpenCode, but a title too long for
+// OpenTUI would be dropped, so it is cut well within the limit.
+const MAX_PLUGIN_NAME = 200
+
+/**
+ * OpenCode's title for a route, as its route title effect builds it, except
+ * that titles are cut between code points rather than UTF-16 units.
+ */
 function routeTitle(route: unknown, sessionTitle: unknown): string {
   if (read(route, "type") === "plugin") {
     const name = read(route, "name")
-    return typeof name === "string" && name ? `OC | ${name}` : "OpenCode"
+    return typeof name === "string" && name ? `OC | ${firstChars(name, MAX_PLUGIN_NAME)}` : "OpenCode"
   }
   if (typeof sessionTitle !== "string" || !sessionTitle || DEFAULT_SESSION_TITLE.test(sessionTitle)) return "OpenCode"
-  const chars = Array.from(sessionTitle)
-  return `OC | ${chars.length > 40 ? chars.slice(0, 37).join("") + "…" : sessionTitle}`
+  return `OC | ${firstChars(sessionTitle, 40)}`
 }
 
 export interface NapTitleInput {

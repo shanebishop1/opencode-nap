@@ -223,6 +223,25 @@ describe("stub under a terminal", () => {
     expect(run.fake?.markKept).toBe(true)
   })
 
+  it("lets no command it runs inherit the card or title", async () => {
+    // Stand-ins for stty and dd that note whether either variable reached them.
+    const bin = join(dir, "observing-bin")
+    const seen = join(dir, "observed")
+    mkdirSync(bin, { recursive: true })
+    for (const name of ["stty", "dd"]) {
+      const real = Bun.which(name)
+      if (!real) throw new Error(`${name} is required for the stub tests`)
+      writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s %s%s\\n' ${name} "\${OPENCODE_NAP_CARD+card}" "\${OPENCODE_NAP_TITLE+title}" >> '${seen}'\nexec '${real}' "$@"\n`)
+      chmodSync(join(bin, name), 0o755)
+    }
+    const run = await runStub({ title: "a title", env: { PATH: `${bin}:${process.env.PATH}` } }, wakeSteps([{ send: SPACE }]))
+    expect(napOutput(run)).toContain(CARD)
+    const lines = readFileSync(seen, "utf8").trim().split("\n")
+    expect(lines.filter(line => line.startsWith("stty")).length).toBeGreaterThanOrEqual(2)
+    expect(lines.some(line => line.startsWith("dd"))).toBe(true)
+    expect(lines.filter(line => line.trim().includes(" "))).toEqual([])
+  })
+
   it("ac-terminal-clean: clears the card's colours and screen before OpenCode starts", async () => {
     const run = await runStub({}, wakeSteps([{ send: SPACE }]))
     const woken = run.output.slice(run.output.indexOf(ARMED))

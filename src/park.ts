@@ -45,7 +45,7 @@ export interface ParkInput {
   wakeOnFocus: boolean
   /** Synchronously saves the draft; returns extra environment for the woken TUI, or a deferral. */
   beforeNap?: () => Record<string, string> | NapDeferral | undefined
-  /** Checked after draft capture, in case input arrived since the nap was decided. */
+  /** Checked after draft capture and the card is built, in case input arrived since the nap was decided. */
   stillDue: () => boolean
   /** Called just before the exec. */
   onExec?: (route: Route) => void
@@ -68,11 +68,13 @@ export function park(input: ParkInput): ParkResult {
   const session = route.type === "session" ? input.session(route.sessionID) : {}
   const extraEnv = input.beforeNap?.()
   if (extraEnv instanceof NapDeferral) return { status: "skipped", reason: extraEnv.reason }
+  const card = input.card(session)
+  const title = input.terminalTitle?.(session)
   if (!input.stillDue()) return { status: "skipped", reason: "no longer due before exec" }
 
   const stub = buildStubExec({
-    card: input.card(session),
-    title: input.terminalTitle?.(session),
+    card,
+    title,
     wakeOnFocus: input.wakeOnFocus,
     opencodePath: input.opencodePath,
     service: !namesServer(wake.args) && input.serverVersion

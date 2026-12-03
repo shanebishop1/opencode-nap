@@ -153,6 +153,8 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
         terminalTitle: session => {
           const setting = terminalTitleSetting(context)
           if (setting === "unknown") log.once("terminal title setting unknown")
+          // A title seen before titles were turned off is never set again.
+          if (setting === "disabled") liveTitle = undefined
           return napTitle({ setting, live: liveTitle, route, sessionTitle: session.title })
         },
         // Coming back wakes a window that napped while you were away from it;

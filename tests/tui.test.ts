@@ -133,6 +133,27 @@ describe("startNap", () => {
       expect(messages(unknown.log)).toContain("terminal title setting unknown")
     })
 
+    it("forgets a title seen before titles were turned off, even when a later nap cannot read the setting", async () => {
+      let lookups = 0
+      const { fake, context } = await start({ edit: context => {
+        Object.assign(context.renderer, { setTerminalTitle: () => {} })
+        Object.assign(context, { keymap: { commands: () => {
+          lookups++
+          // The first nap finds titles off, then input arrives before its exec.
+          if (lookups > 1) return []
+          context.renderer.keyInput.emit("keypress", { name: "a" })
+          return [{ id: "terminal.title.toggle", title: "Enable terminal title" }]
+        } } })
+      } })
+      setTitle(context, "OC | previous")
+      await fake.advance(IDLE_MS + 5_000)
+      expect(lookups).toBe(1)
+      expect(fake.execs).toHaveLength(0)
+      await fake.advance(2 * IDLE_MS)
+      expect(lookups).toBe(2)
+      expect(titleOf(fake)).toBe("")
+    })
+
     it("sets none when OpenCode cleared it or titles are off, even after one was seen", async () => {
       const cleared = await start({ edit: withSetter("Disable terminal title") })
       setTitle(cleared.context, "")

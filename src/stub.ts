@@ -31,8 +31,9 @@ export interface StubExec {
 // The card can hold session text, so it goes in the environment: other users
 // can read a process's arguments, but not its environment.
 //
-// Stage one resets the terminal, sets the title and prints the card, then
-// unsets both and replaces itself with stage two, which waits for a key.
+// Stage one first moves the card and title out of its environment into its
+// parameters, resets the terminal, sets the title and prints the card, then
+// replaces itself with stage two, which waits for a key.
 // Printing expands the card in the shell's memory, and a shell that kept that
 // copy would hold it for as long as the window naps; a new process image holds
 // nothing but its own arguments and environment, and OpenCode never sees them.
@@ -173,6 +174,10 @@ exit 1
 const singleQuoted = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`
 
 export const STUB_SCRIPT = `
+# First, before any command runs: the card and title move into this shell's
+# own parameters, so no command it starts inherits them.
+set -- "$OPENCODE_NAP_CARD" "$OPENCODE_NAP_TITLE" "$@"
+unset OPENCODE_NAP_CARD OPENCODE_NAP_TITLE
 stty sane 2>/dev/null
 # Synchronized output off first so the rest shows. Kitty keyboard stacks are
 # per screen: pop all on the alternate screen, leave it, pop all on the main one.
@@ -185,9 +190,9 @@ printf '\\033[?25h\\033[0m\\033[2J\\033[H'
 stty raw -echo min 0 time 1 2>/dev/null
 while IFS= read -r drained; do :; done
 # OpenCode's title again, now that the alternate screen is gone.
-if [ -n "$OPENCODE_NAP_TITLE" ]; then printf '\\033]0;%s\\007' "$OPENCODE_NAP_TITLE"; fi
-printf '%s' "$OPENCODE_NAP_CARD"
-unset OPENCODE_NAP_CARD OPENCODE_NAP_TITLE
+if [ -n "$2" ]; then printf '\\033]0;%s\\007' "$2"; fi
+printf '%s' "$1"
+shift 2
 exec /bin/sh -c ${singleQuoted(WAIT_SCRIPT)} sh "$@"
 `
 

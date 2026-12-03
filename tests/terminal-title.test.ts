@@ -11,6 +11,15 @@ describe("terminalTitleSetting", () => {
     expect(terminalTitleSetting(withToggle("Enable terminal title"))).toBe("disabled")
   })
 
+  it("finds the toggle by name as well as id, and calls commands on the keymap", () => {
+    expect(terminalTitleSetting({ keymap: { commands: () => [{ name: "terminal.title.toggle", title: "Disable terminal title" }] } })).toBe("enabled")
+    const keymap = {
+      list: [{ id: "terminal.title.toggle", title: "Enable terminal title" }],
+      commands(this: { list: unknown[] }) { return this.list },
+    }
+    expect(terminalTitleSetting({ keymap })).toBe("disabled")
+  })
+
   it("is unknown without a readable toggle", () => {
     expect(terminalTitleSetting(withToggle("Titel ausschalten"))).toBe("unknown")
     expect(terminalTitleSetting({ keymap: { commands: () => [{ id: "app.exit" }] } })).toBe("unknown")
@@ -55,12 +64,16 @@ describe("napTitle", () => {
   })
 
   it("cuts a long session title between code points", () => {
+    expect(title({ sessionTitle: "😀".repeat(40) })).toBe(`OC | ${"😀".repeat(40)}`)
     expect(title({ sessionTitle: "😀".repeat(41) })).toBe(`OC | ${"😀".repeat(37)}…`)
+  })
+
+  it("cuts a huge plugin name so the title still fits", () => {
+    expect(title({ route: { type: "plugin", id: "x", name: "🧪".repeat(1_100) } })).toBe(`OC | ${"🧪".repeat(197)}…`)
   })
 
   it("turns control characters into spaces and drops a title OpenTUI would refuse", () => {
     expect(title({ live: "a\x1b]0;b\x07c\x9c" })).toBe("a ]0;b c ")
-    expect(title({ route: { type: "plugin", id: "x", name: "x".repeat(5_000) } })).toBe("")
   })
 })
 
