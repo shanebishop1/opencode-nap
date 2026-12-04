@@ -108,6 +108,19 @@ describe("park", () => {
     expect(retried).toEqual([new Error("ENOENT")])
   })
 
+  it("checks the nap is still due before the retry", () => {
+    let checks = 0
+    const parkInput = input({ cards: () => ["large", "small"], stillDue: () => ++checks === 1 })
+    expect(park(parkInput)).toEqual({ status: "skipped", reason: "no longer due before retrying the exec" })
+    expect(parkInput.calls).toHaveLength(1)
+  })
+
+  it("skips without a screen to show", () => {
+    const parkInput = input({ cards: () => [] })
+    expect(park(parkInput)).toEqual({ status: "skipped", reason: "no nap screen" })
+    expect(parkInput.calls).toHaveLength(0)
+  })
+
   it("does not retry with a single screen", () => {
     const parkInput = input({ onRetry: () => { throw new Error("unexpected retry") } })
     park(parkInput)

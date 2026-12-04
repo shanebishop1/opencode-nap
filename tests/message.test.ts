@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { nappedAt } from "../src/message.js"
+import { localeFromEnv, nappedAt } from "../src/message.js"
 
 // Tue 14 Nov 2023, 22:13:20 UTC.
 const TIME = 1_700_000_000_000
@@ -11,7 +11,32 @@ describe("nappedAt", () => {
     expect(nappedAt(TIME, "en-US", "Asia/Tokyo")).toBe("Napped Wed 7:13 AM")
   })
 
-  it("still gives the time when the time zone cannot be used", () => {
-    expect(nappedAt(TIME, "en-US", "Not/A_Zone")).toMatch(/^Napped \d\d:\d\d$/)
+  it("uses the default locale, with the weekday, when the locale cannot be used", () => {
+    expect(nappedAt(TIME, "not a locale!", "UTC")).toMatch(/^Napped \S+ \d/)
+  })
+
+  it("still gives the weekday and time when the time zone cannot be used", () => {
+    expect(nappedAt(TIME, "en-US", "Not/A_Zone")).toMatch(/^Napped (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/)
+  })
+
+  it("prints no garbage for a time that is not one", () => {
+    expect(nappedAt(Number.NaN)).toBe("Napped")
+  })
+
+  it("follows LC_ALL, then LC_TIME, then LANG", () => {
+    expect(nappedAt(TIME, localeFromEnv({ LANG: "de_DE.UTF-8" }), "UTC")).toBe("Napped Di., 22:13")
+  })
+})
+
+describe("localeFromEnv", () => {
+  it("reads LC_ALL, then LC_TIME, then LANG, as a BCP 47 tag", () => {
+    expect(localeFromEnv({ LC_ALL: "fr_FR.UTF-8", LC_TIME: "de_DE", LANG: "ja_JP" })).toBe("fr-FR")
+    expect(localeFromEnv({ LC_ALL: "", LC_TIME: "de_DE@euro", LANG: "ja_JP" })).toBe("de-DE")
+    expect(localeFromEnv({ LANG: "en_GB.UTF-8" })).toBe("en-GB")
+    expect(localeFromEnv({ LANG: "sr_RS.UTF-8@latin" })).toBe("sr-RS")
+  })
+
+  it("leaves unset, C and POSIX to the default", () => {
+    for (const env of [{}, { LANG: "C" }, { LANG: "C.UTF-8" }, { LC_ALL: "POSIX" }]) expect(localeFromEnv(env)).toBeUndefined()
   })
 })

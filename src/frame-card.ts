@@ -5,7 +5,7 @@ import type { Frame } from "./frame.js"
 import { NAP_DETAIL, NAP_MESSAGE } from "./message.js"
 import type { Palette } from "./palette.js"
 import { paint, type Placement, type Span, type Style } from "./screen.js"
-import { replaceControls, sanitizeText, takeWidth, textWidth } from "./text.js"
+import { replaceControls, screenText, takeWidth, textWidth } from "./text.js"
 
 // How far each colour of the frame moves toward the theme's background.
 const DIM = { fg: 0.6, bg: 0.4 }
@@ -63,8 +63,8 @@ function framePlacements(frame: Frame, palette: Palette): Placement[] {
 function dialogLines(room: number, palette: Palette, input: FrameCardInput, withScene: boolean): Span[][] {
   const joined = NAP_MESSAGE.join(" ")
   const message = textWidth(joined) <= room ? [joined, NAP_DETAIL] : [...NAP_MESSAGE, NAP_DETAIL]
-  const title = takeWidth(sanitizeText(input.title), room)
-  const napped = takeWidth(sanitizeText(input.napped), room)
+  const title = takeWidth(screenText(input.title), room)
+  const napped = takeWidth(screenText(input.napped), room)
   const width = Math.max(textWidth(HEADING), textWidth(title), textWidth(napped), ...message.map(textWidth))
   return [
     ...(withScene ? [...sceneLines(palette, width), []] : []),
@@ -113,12 +113,10 @@ function dialogPlacements(width: number, height: number, palette: Palette, input
 
 /**
  * The nap screen from the TUI's last frame: the frame dimmed toward the
- * theme's background with the nap dialog near its top. Refused on a
- * transparent theme, whose real background is the terminal's and unknown,
- * when the dialog does not fit, or when the screen is over the budget.
+ * theme's background with the nap dialog near its top, for an opaque theme.
+ * Refused when the dialog does not fit or the screen is over the budget.
  */
 export function frameCard(frame: Frame, palette: Palette, input: FrameCardInput): FrameCardResult {
-  if (palette.background.a === 0) return { ok: false, reason: "transparent theme background" }
   const height = frame.length
   const width = frame[0]?.reduce((sum, span) => sum + span.width, 0) ?? 0
   const dialog = dialogPlacements(width, height, palette, input)

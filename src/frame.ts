@@ -26,10 +26,10 @@ function readSpan(span: unknown): FrameSpan | undefined {
   return { text, width: width as number, fg, bg, bold: typeof attributes === "number" && (attributes & BOLD) !== 0 }
 }
 
-export type FrameResult = { ok: true; frame: Frame } | { ok: false; reason: string }
+type FrameResult = { ok: true; frame: Frame } | { ok: false; reason: string }
 
-// Reading the frame walks every cell, and no screen past about 300 by 100
-// fits the card's budget, so a bigger one is refused before it is read.
+// Reading the frame walks every cell, so a screen past 30,000 cells (about
+// 300 by 100) is refused before it is read, to bound the work at nap time.
 const MAX_CELLS = 30_000
 
 /**

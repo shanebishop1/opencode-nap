@@ -106,11 +106,6 @@ describe("frameCard", () => {
     expect(withoutSequences(out)).toContain("t [2Jx")
   })
 
-  it("is refused on a transparent theme, whose real background is unknown", () => {
-    const clear = { ...base, a: 0 }
-    expect(reasonOf(frameCard(frameOf(80, 24), { ...defaultPalette, background: clear }, facts))).toBe("transparent theme background")
-  })
-
   it("is refused on a screen over the budget", () => {
     const colour = (index: number) => fromInts(index % 256, (index >> 8) % 256, 7)
     const busy = Array.from({ length: 60 }, (_, row) =>

@@ -31,7 +31,7 @@ function sgr({ fg, bg, bold }: Style): string {
  * escapes, with the cursor hidden. A solid `background` fills the screen and
  * sits behind every span without a background of its own. Autowrap is off, so
  * a character the terminal draws wider than counted in the last column cannot
- * scroll the screen; the stub turns it back on at wake.
+ * scroll the screen; the stub turns it back on once the card is printed.
  */
 export function paint(placements: Placement[], background: Color | undefined): string {
   const fill = background && background.a > 0 ? background : undefined

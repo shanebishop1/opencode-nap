@@ -75,6 +75,7 @@ export function park(input: ParkInput): ParkResult {
   if (extraEnv instanceof NapDeferral) return { status: "skipped", reason: extraEnv.reason }
   const cards = input.cards(session)
   const title = input.terminalTitle?.(session)
+  if (cards.length === 0) return { status: "skipped", reason: "no nap screen" }
   if (!input.stillDue()) return { status: "skipped", reason: "no longer due before exec" }
 
   const service = !namesServer(wake.args) && input.serverVersion
@@ -93,5 +94,6 @@ export function park(input: ParkInput): ParkResult {
   const error = exec(cards[0])
   if (cards.length < 2) return { status: "exec-failed", error }
   input.onRetry?.(error)
+  if (!input.stillDue()) return { status: "skipped", reason: "no longer due before retrying the exec" }
   return { status: "exec-failed", error: exec(cards[cards.length - 1]) }
 }

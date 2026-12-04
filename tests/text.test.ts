@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { replaceControls, sanitizeText, takeWidth, textWidth } from "../src/text.js"
+import { capBytes, replaceControls, sanitizeText, screenText, takeWidth, textWidth } from "../src/text.js"
 
 const ESC = "\x1b"
 
@@ -15,6 +15,22 @@ describe("sanitizeText", () => {
 describe("replaceControls", () => {
   it("turns each control character into one space and keeps everything else", () => {
     expect(replaceControls(`  a${ESC}\x07\x9c\x7fb 😀 é  `)).toBe("  a    b 😀 é  ")
+  })
+})
+
+describe("capBytes", () => {
+  it("keeps text within the bytes and cuts the rest between code points, with an ellipsis", () => {
+    expect(capBytes("short", 10)).toBe("short")
+    expect(capBytes("0123456789", 10)).toBe("0123456789")
+    expect(capBytes("0123456789a", 10)).toBe("0123456…")
+    expect(capBytes("😀😀😀", 10)).toBe("😀…")
+    expect(capBytes("é".repeat(10), 9)).toBe("ééé…")
+  })
+
+  it("bounds screen text to a few hundred bytes", () => {
+    expect(Buffer.byteLength(screenText("😀".repeat(1_000)))).toBeLessThanOrEqual(512)
+    expect(screenText("😀".repeat(1_000))).toBe(`${"😀".repeat(127)}…`)
+    expect(Buffer.byteLength(screenText("e" + "\u0301".repeat(75_000)))).toBeLessThanOrEqual(512)
   })
 })
 

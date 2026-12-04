@@ -126,7 +126,7 @@ describe("napCard", () => {
       expect(at(13)).toEqual([true, false, true])
       expect(at(12)).toEqual([false, false, true])
       expect(at(6)).toEqual([false, false, true])
-      expect(napCard(input(80, 5))).toBe(plainCard("Fix the flaky test", NAPPED))
+      expect(napCard(input(80, 5))).toBe(plainCard("Fix the flaky test", NAPPED, { width: 80, height: 5 }))
     })
 
     it("needs a row less without a session title", () => {
@@ -203,8 +203,8 @@ describe("napCard", () => {
   describe("fallback", () => {
     it("prints the plain text when the size is unknown or too small", () => {
       expect(napCard(input(120, 36, { size: undefined }))).toBe(plainCard("Fix the flaky test", NAPPED))
-      expect(napCard(input(41, 36))).toBe(plainCard("Fix the flaky test", NAPPED))
-      expect(napCard(input(80, 4))).toBe(plainCard("Fix the flaky test", NAPPED))
+      expect(napCard(input(41, 36))).toBe(plainCard("Fix the flaky test", NAPPED, { width: 41, height: 36 }))
+      expect(napCard(input(80, 4))).toBe(plainCard("Fix the flaky test", NAPPED, { width: 80, height: 4 }))
     })
 
     it("uses OpenCode's default theme when no palette could be read", () => {
@@ -213,7 +213,32 @@ describe("napCard", () => {
   })
 })
 
+describe("huge text", () => {
+  const titles = { long: "a".repeat(150_000), marks: "e" + "\u0301".repeat(75_000) }
+  for (const [name, title] of Object.entries(titles)) {
+    it(`keeps the screen small with a ${name} title, narrow or wide`, () => {
+      for (const [width, height] of [[40, 24], [42, 11], [80, 24], [200, 50]]) {
+        const card = napCard(input(width, height, { title, directory: `/${title}`, version: title }))
+        expect(Buffer.byteLength(card)).toBeLessThan(8 * 1024)
+        expect(withoutSequences(card)).toContain(NAPPED)
+      }
+      expect(Buffer.byteLength(plainCard(title, NAPPED))).toBeLessThan(1024)
+    })
+  }
+})
+
 describe("plainCard", () => {
+  it("cuts each line to a known width and keeps when it napped and how to wake on a short screen", () => {
+    const at = (width: number, height: number, title = "Fix the flaky test") => plainCard(title, NAPPED, { width, height }).split("\r\n")
+    expect(at(80, 5)).toEqual(["Fix the flaky test", NAPPED, MESSAGE])
+    expect(at(31, 5)).toEqual(["Fix the flaky test", NAPPED, "Napping to save memory.", "Press any key or click to wake."])
+    expect(at(31, 3)).toEqual([NAPPED, "Napping to save memory.", "Press any key or click to wake."])
+    expect(at(31, 2)).toEqual([NAPPED, "Press any key or click to wake."])
+    expect(at(31, 1)).toEqual(["Press any key or click to wake."])
+    expect(at(12, 2)).toEqual(["Napped Tue…", "Press any k…"])
+    expect(at(80, 3, "")).toEqual([NAPPED, MESSAGE])
+  })
+
   it("is the title and when it napped, each on its own line, above the message", () => {
     expect(plainCard("Fix the flaky test", NAPPED)).toBe(`Fix the flaky test\r\n${NAPPED}\r\n${MESSAGE}\r\n`)
     expect(plainCard("", NAPPED)).toBe(`${NAPPED}\r\n${MESSAGE}\r\n`)

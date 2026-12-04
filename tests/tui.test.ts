@@ -140,6 +140,48 @@ describe("startNap", () => {
       }
     })
 
+    it("with showLastScreen, never reads the frame on a transparent or unreadable theme", async () => {
+      for (const [theme, reason] of [
+        [{ ...fakeTheme(), background: { base: { ...white, a: 0 } } }, "transparent theme background"],
+        [undefined, "unreadable theme"],
+      ] as const) {
+        let read = false
+        const { fake, log } = await start({ options: { ...options, showLastScreen: true }, edit: context => {
+          context.theme = theme
+          Object.assign(context.renderer, { currentRenderBuffer: { width: 120, height: 36, getSpanLines: () => { read = true; return [] } } })
+        } })
+        await fake.advance(IDLE_MS + 5_000)
+        expect(read).toBe(false)
+        expect(withoutSequences(cardOf(fake))).toContain("█▀▀█")
+        expect(messages(log)).toContain(`last screen not shown: ${reason}`)
+      }
+    })
+
+    it("with showLastScreen, still uses the home screen when drawing the frame throws", async () => {
+      // Rows whose spans cannot be walked, which only drawing the frame does.
+      class Unwalkable<T> extends Array<T> {
+        [Symbol.iterator](): ArrayIterator<T> { throw new Error("gone") }
+      }
+      const { fake, log } = await start(withFrame(120, 36, { edit: context => {
+        const span = { text: " ".repeat(120), width: 120, fg: white, bg: white, attributes: 0 }
+        const lines = Array.from({ length: 36 }, () => ({ spans: Unwalkable.from([span]) }))
+        Object.assign(context.renderer, { currentRenderBuffer: { width: 120, height: 36, getSpanLines: () => lines } })
+      } }))
+      await fake.advance(IDLE_MS + 5_000)
+      expect(fake.execs).toHaveLength(1)
+      expect(withoutSequences(cardOf(fake))).toContain("█▀▀█")
+      expect(messages(log)).toContain("last screen not shown: building the screen failed")
+    })
+
+    it("says when it napped in the locale LC_ALL, LC_TIME or LANG names", async () => {
+      const { fake } = await start()
+      const env = fake.proc.env
+      fake.proc.env = () => ({ ...env(), LANG: "de_DE.UTF-8" })
+      await fake.advance(IDLE_MS + 5_000)
+      expect(withoutSequences(cardOf(fake))).toContain(nappedAt(fake.now(), "de-DE"))
+      expect(nappedAt(fake.now(), "de-DE")).not.toBe(nappedAt(fake.now(), "en-US"))
+    })
+
     it("uses OpenCode's default colours when the theme cannot be read", async () => {
       const card = await napCardOf({ edit: context => { context.theme = undefined } })
       expect(card).toContain(";48;2;10;10;10m")
@@ -300,12 +342,14 @@ describe("startNap", () => {
       const lines = Array.from({ length: 36 }, () => ({ spans: [{ text: " ".repeat(120), width: 120, fg: fakeTheme().text.base, bg: fakeTheme().background.base, attributes: 0 }] }))
       Object.assign(context.renderer, { currentRenderBuffer: { width: 120, height: 36, getSpanLines: () => lines } })
     } })
-    fake.state.execveError = new Error("E2BIG")
+    fake.state.execveError = Object.assign(new Error("E2BIG, Argument list too long 'secret screen text'"), { code: "E2BIG" })
     await fake.advance(IDLE_MS + 5_000)
     expect(fake.execs).toHaveLength(2)
     expect(fake.execs[0].env.OPENCODE_NAP_CARD).toContain("OpenCode is sleeping")
     expect(fake.execs[1].env.OPENCODE_NAP_CARD).not.toContain("OpenCode is sleeping")
     expect(messages(log)).toEqual(["watching", "terminal title setting unknown", "napping", "last screen not shown: exec failed", "off: exec failed"])
+    // Only the code is logged for the retry, never what the runtime put in the message.
+    expect(log.entries.find(entry => entry.message === "last screen not shown: exec failed")?.detail).toEqual({ error: "E2BIG" })
   })
 
   it("ac-exec-fails: an execve that throws turns the plugin off without a retry", async () => {

@@ -25,6 +25,11 @@ const describe = (error: unknown): string => (error instanceof Error ? error.mes
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
+const errorCode = (error: unknown): string => {
+  const code = isRecord(error) ? error.code ?? error.name : undefined
+  return typeof code === "string" ? code : "unknown"
+}
+
 const rendererOf = (context: unknown): unknown => {
   try {
     return isRecord(context) ? context.renderer : undefined
@@ -163,7 +168,8 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
         beforeNap: () => carry?.capture(),
         stillDue: () => state === "napping" && decideNow().action === "nap",
         onExec: route => log.write("napping", { rule, route }),
-        onRetry: error => log.once("last screen not shown: exec failed", { error: describe(error) }),
+        // Only the error's code: its message is up to the runtime.
+        onRetry: error => log.once("last screen not shown: exec failed", { error: errorCode(error) }),
         execve: proc.execve,
       })
     } catch (error) {

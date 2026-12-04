@@ -192,6 +192,9 @@ while IFS= read -r drained; do :; done
 # OpenCode's title again, now that the alternate screen is gone.
 if [ -n "$2" ]; then printf '\\033]0;%s\\007' "$2"; fi
 printf '%s' "$1"
+# The card turns autowrap off while it draws; on again at once, so a stub
+# that is killed cannot leave it off.
+printf '\\033[?7h'
 shift 2
 exec /bin/sh -c ${singleQuoted(WAIT_SCRIPT)} sh "$@"
 `

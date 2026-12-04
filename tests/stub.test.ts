@@ -191,14 +191,20 @@ describe("stub under a terminal", () => {
   it("ac-terminal-clean: prints the card verbatim, with nothing in it interpreted", async () => {
     const card = `${ESC}[1m100%s \\n \\033 $HOME $(x) \`y\`${ESC}[0m`
     const run = await runStub({ card }, wakeSteps([{ send: SPACE }]))
-    expect(napOutput(run)).toContain(`${ESC}[H${card}${ESC}[?1000h`)
+    expect(napOutput(run)).toContain(`${ESC}[H${card}${ESC}[?7h${ESC}[?1000h`)
   })
 
   it("sets the title as text after the screen reset and before the card", async () => {
     const title = "  100% café $HOME \\033 %s"
     const run = await runStub({ title }, wakeSteps([{ send: SPACE }]))
     expect(run.timedOut).toBe(false)
-    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ARMED}`)
+    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ESC}[?7h${ARMED}`)
+  })
+
+  it("ac-terminal-clean: turns autowrap back on as soon as the card is printed, so a killed stub leaves it on", async () => {
+    const run = await runStub({ card: `${ESC}[?7l${CARD}` }, [{ expect: ARMED }], 1_000)
+    expect(run.timedOut).toBe(true)
+    expect(run.output).toContain(`${ESC}[?7l${CARD}${ESC}[?7h${ARMED}`)
   })
 
   it("sets no title when there is none", async () => {

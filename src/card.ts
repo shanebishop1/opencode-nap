@@ -5,7 +5,7 @@ import { defaultPalette, type Palette } from "./palette.js"
 import { NAP_DETAIL, NAP_MESSAGE } from "./message.js"
 import { abbreviateHome, truncatePath } from "./path.js"
 import { paint, type Placement, type Span } from "./screen.js"
-import { sanitizeText, takeWidth, textWidth } from "./text.js"
+import { screenPath, screenText, takeWidth, textWidth } from "./text.js"
 
 export interface CardInput {
   size: { width: number; height: number } | undefined
@@ -26,9 +26,33 @@ const MAX_VERSION_WIDTH = 16
 /** Where Yoga puts a child of `inner` cells centred in a column that starts at `start`. */
 const centered = (start: number, outer: number, inner: number): number => Math.round(start + (outer - inner) / 2)
 
-/** What a terminal too small for the home screen shows. */
-export const plainCard = (title: string, napped: string): string =>
-  `${title ? `${title}\r\n` : ""}${sanitizeText(napped)}\r\n${NAP_MESSAGE.join(" ")}\r\n`
+// No home screen comes near this many bytes; one that did gets the plain text,
+// so the screen tried after a failed exec is always small.
+const MAX_HOME_BYTES = 16 * 1024
+
+/**
+ * What a terminal too small for the home screen shows: the title, when it
+ * napped and the message, a line each. On a known size each line is cut to
+ * the width, and lines are left out, title first, so the time and how to wake
+ * still fit.
+ */
+export function plainCard(title: string | undefined, napped: string, size?: { width: number; height: number }): string {
+  const shownTitle = screenText(title)
+  const when = screenText(napped)
+  if (!size) return `${shownTitle ? `${shownTitle}\r\n` : ""}${when}\r\n${NAP_MESSAGE.join(" ")}\r\n`
+  const joined = NAP_MESSAGE.join(" ")
+  const [napping, wake] = NAP_MESSAGE
+  // Least needed first.
+  const lines = [shownTitle, ...(textWidth(joined) <= size.width ? [joined] : [napping, wake])]
+  lines.splice(1, 0, when)
+  const kept = lines.filter(Boolean)
+  for (const drop of [shownTitle, napping, when]) {
+    if (kept.length <= size.height) break
+    const at = kept.indexOf(drop)
+    if (drop && at >= 0) kept.splice(at, 1)
+  }
+  return kept.slice(-Math.max(1, size.height)).map(line => takeWidth(line, size.width)).join("\r\n")
+}
 
 // The moon and stars, OpenCode's logo, then the session, when it napped and
 // the nap message, centred with a blank row between each part. A screen too
@@ -41,13 +65,13 @@ function homeCard(input: CardInput, palette: Palette): string | undefined {
   // The message takes one line where it fits and two where it does not.
   const joined = NAP_MESSAGE.join(" ")
   const message = textWidth(joined) <= contentWidth ? [joined, NAP_DETAIL] : [...NAP_MESSAGE, NAP_DETAIL]
-  const title = takeWidth(sanitizeText(input.title), contentWidth)
-  const directory = truncatePath(abbreviateHome(sanitizeText(input.directory), input.home), contentWidth)
+  const title = takeWidth(screenText(input.title), contentWidth)
+  const directory = truncatePath(abbreviateHome(screenPath(input.directory), input.home), contentWidth)
   const muted = (text: string): Span[] => [{ text: takeWidth(text, contentWidth), style: { fg: palette.muted } }]
   const text: Span[][] = [
     ...(title ? [[{ text: title, style: { fg: palette.text, bold: true } }]] : []),
     ...(directory ? [muted(directory)] : []),
-    muted(sanitizeText(input.napped)),
+    muted(screenText(input.napped)),
     [],
     ...message.map(muted),
   ]
@@ -70,7 +94,7 @@ function homeCard(input: CardInput, palette: Palette): string | undefined {
       }
       row++
     }
-    placements.push(...versionPlacements(width, height, takeWidth(sanitizeText(input.version), MAX_VERSION_WIDTH), palette))
+    placements.push(...versionPlacements(width, height, takeWidth(screenText(input.version), MAX_VERSION_WIDTH), palette))
     return paint(placements, palette.background)
   }
   return undefined
@@ -78,5 +102,6 @@ function homeCard(input: CardInput, palette: Palette): string | undefined {
 
 /** The nap screen as one string for the stub to print, built from the terminal size and theme at nap time. */
 export function napCard(input: CardInput): string {
-  return homeCard(input, input.palette ?? defaultPalette) ?? plainCard(sanitizeText(input.title), input.napped)
+  const home = homeCard(input, input.palette ?? defaultPalette)
+  return home && Buffer.byteLength(home) <= MAX_HOME_BYTES ? home : plainCard(input.title, input.napped, input.size)
 }
