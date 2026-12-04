@@ -4,15 +4,29 @@ import { localeFromEnv, nappedAt } from "../src/message.js"
 // Tue 14 Nov 2023, 22:13:20 UTC.
 const TIME = 1_700_000_000_000
 
+/**
+ * Checks a nap time by its parts: ICU's punctuation and spacing differ
+ * between versions and platforms ("Di., 22:13" on Linux, "Di. 22:13" on
+ * macOS, a narrow no-break space before "PM"), so only those are left loose.
+ */
+function expectNapped(text: string, parts: { weekday: string; time: string; period?: "AM" | "PM" }) {
+  expect(text).toStartWith("Napped ")
+  expect(text).toContain(parts.weekday)
+  expect(text).toContain(parts.time)
+  if (parts.period) expect(text).toMatch(new RegExp(`${parts.time}\\s${parts.period}`))
+  else expect(text).not.toMatch(/AM|PM/)
+}
+
 describe("nappedAt", () => {
   it("says the weekday and time in the given locale and time zone", () => {
-    expect(nappedAt(TIME, "en-US", "UTC")).toBe("Napped Tue 10:13 PM")
-    expect(nappedAt(TIME, "en-GB", "UTC")).toBe("Napped Tue 22:13")
-    expect(nappedAt(TIME, "en-US", "Asia/Tokyo")).toBe("Napped Wed 7:13 AM")
+    expectNapped(nappedAt(TIME, "en-US", "UTC"), { weekday: "Tue", time: "10:13", period: "PM" })
+    expectNapped(nappedAt(TIME, "en-GB", "UTC"), { weekday: "Tue", time: "22:13" })
+    expectNapped(nappedAt(TIME, "en-US", "Asia/Tokyo"), { weekday: "Wed", time: "7:13", period: "AM" })
   })
 
   it("uses the default locale, with the weekday, when the locale cannot be used", () => {
-    expect(nappedAt(TIME, "not a locale!", "UTC")).toMatch(/^Napped \S+ \d/)
+    // The default locale is whatever the platform says, so only the shape is fixed.
+    expect(nappedAt(TIME, "not a locale!", "UTC")).toMatch(/^Napped \S+.*\d/)
   })
 
   it("still gives the weekday and time when the time zone cannot be used", () => {
@@ -29,10 +43,19 @@ describe("nappedAt", () => {
 
   it("follows LC_ALL, then LC_TIME, then LANG", () => {
     const at = (env: NodeJS.ProcessEnv) => nappedAt(TIME, localeFromEnv(env), "UTC")
-    expect(at({ LC_ALL: "en_GB.UTF-8", LC_TIME: "de_DE.UTF-8", LANG: "ja_JP.UTF-8" })).toBe("Napped Tue 22:13")
-    expect(at({ LC_TIME: "de_DE.UTF-8", LANG: "ja_JP.UTF-8" })).toBe("Napped Di., 22:13")
-    expect(at({ LANG: "ja_JP.UTF-8" })).toBe(`Napped ${new Intl.DateTimeFormat("ja-JP", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(TIME)}`)
-    expect(at({ LANG: "sr_RS.UTF-8@latin" })).toBe(`Napped ${new Intl.DateTimeFormat("sr-Latn-RS", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(TIME)}`)
+    // English, German, Japanese and Serbian name Tuesday differently, so the
+    // weekday shows which locale was used.
+    const english = at({ LC_ALL: "en_GB.UTF-8", LC_TIME: "de_DE.UTF-8", LANG: "ja_JP.UTF-8" })
+    expectNapped(english, { weekday: "Tue", time: "22:13" })
+    const german = at({ LC_TIME: "de_DE.UTF-8", LANG: "ja_JP.UTF-8" })
+    expectNapped(german, { weekday: "Di", time: "22:13" })
+    expect(german).not.toContain("Tue")
+    const japanese = at({ LANG: "ja_JP.UTF-8" })
+    expectNapped(japanese, { weekday: "火", time: "22:13" })
+    // Serbian in Latin letters, not Cyrillic.
+    const serbian = at({ LANG: "sr_RS.UTF-8@latin" })
+    expectNapped(serbian, { weekday: "uto", time: "22:13" })
+    expect(serbian).not.toMatch(/[\u0400-\u04ff]/)
   })
 })
 

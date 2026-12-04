@@ -80,7 +80,7 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
     expect(drawn, await run.context()).toContain("▄▄██▀▀")
     expect(drawn).toContain("█▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█")
     expect(drawn).toContain(title)
-    expect(drawn).toMatch(/Napped \S+ \d/)
+    expect(drawn).toMatch(/Napped \S.*\d{1,2}:\d{2}/)
     expect(drawn).toContain("Napping to save memory. Press any key or click to wake.")
     expect(drawn).toContain("Sessions keep running in the background.")
     // Long scratch paths are cut to their last segments, so only the end is certain.
@@ -120,7 +120,7 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
     const drawn = stripEscapes(tui.output().slice(tui.output().lastIndexOf("\x1b[2J")))
     expect(drawn, await run.context()).toContain("▄▄██▀▀")
     expect(drawn).toContain(title)
-    expect(drawn).toMatch(/Napped \S+ \d/)
+    expect(drawn).toMatch(/Napped \S.*\d{1,2}:\d{2}/)
     expect(drawn).toContain("Napping to save memory. Press any key or click to wake.")
     // The session screen the window showed is still there, around the dialog.
     expect(drawn).toContain("/project")
