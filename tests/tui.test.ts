@@ -115,7 +115,7 @@ describe("startNap", () => {
       fake.state.execveError = new Error("E2BIG")
       await fake.advance(IDLE_MS + 5_000)
       const [last, home] = fake.execs.map(exec => withoutSequences(exec.env.OPENCODE_NAP_CARD!))
-      for (const text of ["last frame", "OpenCode is sleeping", "Fix the flaky test", nappedAt(fake.now()), "Press any key or click to wake."]) {
+      for (const text of ["last frame", "▄▄██▀▀", "Fix the flaky test", nappedAt(fake.now()), "Press any key or click to wake."]) {
         expect(last).toContain(text)
       }
       expect(home).not.toContain("last frame")
@@ -345,8 +345,9 @@ describe("startNap", () => {
     fake.state.execveError = Object.assign(new Error("E2BIG, Argument list too long 'secret screen text'"), { code: "E2BIG" })
     await fake.advance(IDLE_MS + 5_000)
     expect(fake.execs).toHaveLength(2)
-    expect(fake.execs[0].env.OPENCODE_NAP_CARD).toContain("OpenCode is sleeping")
-    expect(fake.execs[1].env.OPENCODE_NAP_CARD).not.toContain("OpenCode is sleeping")
+    // The last screen has no logo; the home screen does.
+    expect(fake.execs[0].env.OPENCODE_NAP_CARD).not.toContain("█▀▀█")
+    expect(fake.execs[1].env.OPENCODE_NAP_CARD).toContain("█▀▀█")
     expect(messages(log)).toEqual(["watching", "terminal title setting unknown", "napping", "last screen not shown: exec failed", "off: exec failed"])
     // Only the code is logged, never what the runtime put in the message.
     expect(log.entries.find(entry => entry.message === "last screen not shown: exec failed")?.detail).toEqual({ error: "E2BIG" })

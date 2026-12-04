@@ -18,7 +18,6 @@ const DIALOG_LIFT = 0.08
  */
 export const FRAME_CARD_BUDGET = 96 * 1024
 
-const HEADING = "OpenCode is sleeping"
 const PAD_X = 4
 const PAD_Y = 1
 // Cells kept clear of the dialog at each side of the screen.
@@ -59,17 +58,16 @@ function framePlacements(frame: Frame, palette: Palette): Placement[] {
 }
 
 // The dialog's lines: the scene where it fits, as wide as the text, then the
-// heading, the session, when it napped and the message.
+// session, when it napped and the message.
 function dialogLines(room: number, palette: Palette, input: FrameCardInput, withScene: boolean): Span[][] {
   const joined = NAP_MESSAGE.join(" ")
   const message = textWidth(joined) <= room ? [joined, NAP_DETAIL] : [...NAP_MESSAGE, NAP_DETAIL]
   const title = takeWidth(screenText(input.title), room)
   const napped = takeWidth(screenText(input.napped), room)
-  const width = Math.max(textWidth(HEADING), textWidth(title), textWidth(napped), ...message.map(textWidth))
+  const width = Math.max(textWidth(title), textWidth(napped), ...message.map(textWidth))
   return [
     ...(withScene ? [...sceneLines(palette, width), []] : []),
-    [{ text: HEADING, style: { fg: palette.text, bold: true } }],
-    ...(title ? [[{ text: title, style: { fg: palette.text } }]] : []),
+    ...(title ? [[{ text: title, style: { fg: palette.text, bold: true } }]] : []),
     [{ text: napped, style: { fg: palette.muted } }],
     [],
     ...message.map(text => [{ text, style: { fg: palette.muted } }]),

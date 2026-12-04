@@ -86,7 +86,6 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
     // Long scratch paths are cut to their last segments, so only the end is certain.
     expect(drawn).toContain("/project")
     expect(drawn).toContain(cliVersion)
-    expect(drawn).not.toContain("OpenCode is sleeping")
     // The stub prints once and waits: one shell and its reader, nothing else,
     // and the shell that waits no longer carries the card.
     expect(napped.count).toBe(2)
@@ -119,8 +118,7 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
 
     await run.waitForNap(NAP_TIMEOUT_MS)
     const drawn = stripEscapes(tui.output().slice(tui.output().lastIndexOf("\x1b[2J")))
-    expect(drawn, await run.context()).toContain("OpenCode is sleeping")
-    expect(drawn).toContain("▄▄██▀▀")
+    expect(drawn, await run.context()).toContain("▄▄██▀▀")
     expect(drawn).toContain(title)
     expect(drawn).toMatch(/Napped \S+ \d/)
     expect(drawn).toContain("Napping to save memory. Press any key or click to wake.")

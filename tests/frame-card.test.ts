@@ -50,47 +50,49 @@ describe("frameCard", () => {
 
   it("centres the dialog with the session, when it napped and the shared nap message", () => {
     const text = rowsOf(grid)
-    const heading = text.indexOf("OpenCode is sleeping")
-    expect(heading).toBeGreaterThan(0)
-    expect(text.slice(heading, heading + 6)).toEqual([
-      "OpenCode is sleeping", "Fix the flaky test", "Napped Tue 10:13 PM", "",
+    // The scene, a blank row, then the title where nothing else sits between.
+    expect(text[7]).toContain("▀▀██▄▄")
+    expect(text.slice(8, 14)).toEqual([
+      "", "Fix the flaky test", "Napped Tue 10:13 PM", "",
       "Napping to save memory. Press any key or click to wake.", "Sessions keep running in the background.",
     ])
-    expect(grid.cells[heading + 1].find(cell => cell.char === "F")).toMatchObject({ fg: "238,238,238", bold: false })
-    expect(grid.cells[heading + 2].find(cell => cell.char === "N")?.fg).toBe("128,128,128")
-    // Rows 1 to 15 of 24, columns 8 to 70 of 80: the scene, the text and the padding.
+    expect(text).not.toContain("OpenCode is sleeping")
+    expect(grid.cells[9].find(cell => cell.char === "F")).toMatchObject({ fg: "238,238,238", bold: true })
+    expect(grid.cells[10].find(cell => cell.char === "N")?.fg).toBe("128,128,128")
+    // Rows 1 to 14 of 24, columns 8 to 70 of 80: the scene, the text and the padding.
     expect(grid.cells[1][8].bg).not.toBe(rgb(base))
-    expect(grid.cells[15][70].bg).toBe(grid.cells[1][8].bg)
+    expect(grid.cells[14][70].bg).toBe(grid.cells[1][8].bg)
     expect(grid.cells[1][7].bg).toBe(rgb(base))
     expect(grid.cells[0][8].bg).toBe(rgb(base))
-    expect(grid.cells[16][8].bg).toBe(rgb(base))
+    expect(grid.cells[15][8].bg).toBe(rgb(base))
     expect(grid.cursorVisible).toBe(false)
     expect(grid.autowrap).toBe(false)
   })
 
   it("leaves out a missing session title", () => {
     const text = rowsOf(playCard(cardOf(frameCard(frameOf(80, 24), defaultPalette, { ...facts, title: undefined })), 80, 24))
-    const heading = text.indexOf("OpenCode is sleeping")
-    expect(text[heading + 1]).toBe("Napped Tue 10:13 PM")
+    const napped = text.indexOf("Napped Tue 10:13 PM")
+    expect(text[napped - 1]).toBe("")
+    expect(text[napped - 2]).toContain("▀▀██▄▄")
   })
 
-  it("puts the moon above the heading, and leaves it out on a short screen", () => {
+  it("puts the moon above the title, and leaves it out on a short screen", () => {
     const moonRow = "███    ·      ·       z"
     const textAt = (height: number) => rowsOf(playCard(cardOf(frameCard(frameOf(80, height), defaultPalette, facts)), 80, height))
     const has = (rows: string[]) => rows.findIndex(row => row.includes(moonRow))
     const tall = textAt(24)
     expect(has(tall)).toBeGreaterThan(0)
-    expect(has(tall)).toBeLessThan(tall.indexOf("OpenCode is sleeping"))
-    expect(has(textAt(14))).toBe(-1)
-    expect(has(textAt(15))).toBeGreaterThan(0)
-    expect(textAt(8)).toContain("OpenCode is sleeping")
+    expect(has(tall)).toBeLessThan(tall.indexOf("Fix the flaky test"))
+    expect(has(textAt(13))).toBe(-1)
+    expect(has(textAt(14))).toBeGreaterThan(0)
+    expect(textAt(7)).toContain("Fix the flaky test")
   })
 
   it("splits the message on a narrow screen and gives up when the dialog cannot fit", () => {
     const narrow = playCard(cardOf(frameCard(frameOf(52, 10), defaultPalette, facts)), 52, 10)
     expect(rowsOf(narrow)).toEqual(expect.arrayContaining(["Napping to save memory.", "Press any key or click to wake."]))
     expect(reasonOf(frameCard(frameOf(51, 10), defaultPalette, facts))).toBe("no room for the dialog")
-    expect(reasonOf(frameCard(frameOf(80, 7), defaultPalette, facts))).toBe("no room for the dialog")
+    expect(reasonOf(frameCard(frameOf(80, 6), defaultPalette, facts))).toBe("no room for the dialog")
   })
 
   it("places every span at its own cell, so a wide character shifts nothing after it", () => {
