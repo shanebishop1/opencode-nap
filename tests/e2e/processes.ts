@@ -1,9 +1,28 @@
-import { $ } from "bun"
-
 export type ProcessInfo = { pid: number; ppid: number; rss: number; args: string }
 
+const PS_TIMEOUT_MS = 10_000
+const PS_ATTEMPTS = 3
+
+// Not Bun.$: in Bun 1.3.9 a $`...`.quiet().text() whose output passes 64 KB
+// can never settle, and `ps -A` on a busy machine prints well over that.
+// Every attempt is bounded too, so a stuck ps fails the test, not hangs it.
+async function ps(): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const child = Bun.spawn(["ps", "-A", "-o", "pid=,ppid=,rss=,args="], { stdin: "ignore", stdout: "pipe", stderr: "ignore" })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<undefined>(done => { timer = setTimeout(done, PS_TIMEOUT_MS) })
+    const result = await Promise.race([Promise.all([new Response(child.stdout).text(), child.exited]), timedOut])
+      .finally(() => clearTimeout(timer))
+    if (result?.[1] === 0) return result[0]
+    if (!result) child.kill("SIGKILL")
+    if (attempt >= PS_ATTEMPTS) {
+      throw new Error(result ? `ps exited with ${result[1]}` : `ps did not finish in ${PS_TIMEOUT_MS} ms, ${PS_ATTEMPTS} times`)
+    }
+  }
+}
+
 export const listProcesses = async (): Promise<ProcessInfo[]> =>
-  (await $`ps -A -o pid=,ppid=,rss=,args=`.quiet().text())
+  (await ps())
     .split("\n")
     .map(line => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/))
     .filter((match): match is RegExpMatchArray => match !== null)
