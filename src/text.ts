@@ -1,12 +1,14 @@
-function isControl(code: number): boolean {
-  return code < 0x20 || (code >= 0x7f && code <= 0x9f)
-}
+// C0, DEL and C1 are all single UTF-16 units, so a plain regex finds them.
+// eslint-disable-next-line no-control-regex -- these are the characters it removes.
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g
 
-// Turns C0, DEL and C1 characters (including ESC) into spaces, then collapses
-// runs of spaces, so text can never send a terminal sequence.
+/** Turns C0, DEL and C1 characters (including ESC) into spaces. */
+export const replaceControls = (text: string): string => text.replace(CONTROLS, " ")
+
+// Control characters become spaces, then runs of spaces collapse, so text can
+// never send a terminal sequence.
 export function sanitizeText(text: string | undefined): string {
-  return Array.from(text ?? "", char => isControl(char.codePointAt(0) ?? 0) ? " " : char)
-    .join("")
+  return replaceControls(text ?? "")
     .replace(/ {2,}/g, " ")
     .trim()
 }

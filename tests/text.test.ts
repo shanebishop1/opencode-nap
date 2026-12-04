@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { sanitizeText, takeWidth, textWidth } from "../src/text.js"
+import { replaceControls, sanitizeText, takeWidth, textWidth } from "../src/text.js"
 
 const ESC = "\x1b"
 
@@ -9,6 +9,12 @@ describe("sanitizeText", () => {
     expect(sanitizeText(`${ESC}]0;x\x07`)).toBe("]0;x")
     expect(sanitizeText("plain title")).toBe("plain title")
     expect(sanitizeText(undefined)).toBe("")
+  })
+})
+
+describe("replaceControls", () => {
+  it("turns each control character into one space and keeps everything else", () => {
+    expect(replaceControls(`  a${ESC}\x07\x9c\x7fb 😀 é  `)).toBe("  a    b 😀 é  ")
   })
 })
 

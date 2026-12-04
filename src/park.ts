@@ -39,11 +39,13 @@ export interface ParkInput {
   session: (sessionID: string) => SessionFacts
   /** Builds the nap screen the stub prints. */
   card: (session: SessionFacts) => string
+  /** The terminal title the stub sets again, or an empty string for none. */
+  terminalTitle?: (session: SessionFacts) => string
   /** Whether regaining focus wakes the nap, as well as a key or click. */
   wakeOnFocus: boolean
   /** Synchronously saves the draft; returns extra environment for the woken TUI, or a deferral. */
   beforeNap?: () => Record<string, string> | NapDeferral | undefined
-  /** Checked after draft capture, in case input arrived since the nap was decided. */
+  /** Checked after draft capture and the card is built, in case input arrived since the nap was decided. */
   stillDue: () => boolean
   /** Called just before the exec. */
   onExec?: (route: Route) => void
@@ -66,10 +68,13 @@ export function park(input: ParkInput): ParkResult {
   const session = route.type === "session" ? input.session(route.sessionID) : {}
   const extraEnv = input.beforeNap?.()
   if (extraEnv instanceof NapDeferral) return { status: "skipped", reason: extraEnv.reason }
+  const card = input.card(session)
+  const title = input.terminalTitle?.(session)
   if (!input.stillDue()) return { status: "skipped", reason: "no longer due before exec" }
 
   const stub = buildStubExec({
-    card: input.card(session),
+    card,
+    title,
     wakeOnFocus: input.wakeOnFocus,
     opencodePath: input.opencodePath,
     service: !namesServer(wake.args) && input.serverVersion
@@ -79,7 +84,7 @@ export function park(input: ParkInput): ParkResult {
   })
   input.onExec?.(route)
   try {
-    input.execve(stub.file, stub.argv, { ...started.env, ...extraEnv })
+    input.execve(stub.file, stub.argv, { ...started.env, ...extraEnv, ...stub.env })
   } catch (error) {
     return { status: "exec-failed", error }
   }

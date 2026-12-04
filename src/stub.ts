@@ -1,6 +1,8 @@
 export interface StubInput {
   /** The nap screen, printed verbatim; see card.ts. */
   card: string
+  /** The terminal title to set again, free of control characters; empty for none. */
+  title?: string
   /** Whether regaining focus wakes it, for a nap taken while unfocused. */
   wakeOnFocus: boolean
   opencodePath: string
@@ -16,17 +18,25 @@ export interface StubInput {
 export interface StubExec {
   file: "/bin/sh"
   argv: string[]
+  /** Added to the environment the stub starts with. */
+  env: Record<string, string>
 }
 
 // The stub is POSIX sh in two stages, run as
-// `sh -c STUB_SCRIPT sh <card> <wake> <opencode> <service file> <service version> <args...>`. Values only ever arrive
-// as positional parameters. In these template literals every backslash is
-// doubled and every `${` is escaped.
+// `sh -c STUB_SCRIPT sh <wake> <opencode> <service file> <service version> <args...>`,
+// with the card and title in OPENCODE_NAP_CARD and OPENCODE_NAP_TITLE. Values
+// only ever arrive as positional parameters or in the environment. In these
+// template literals every backslash is doubled and every `${` is escaped.
 //
-// Stage one resets the terminal and prints the card, then replaces itself with
-// stage two, which waits for a key. Printing expands the card in the shell's
-// memory, and a shell that kept that copy would hold it for as long as the
-// window naps; a new process image holds nothing but its own arguments.
+// The card can hold session text, so it goes in the environment: other users
+// can read a process's arguments, but not its environment.
+//
+// Stage one first moves the card and title out of its environment into its
+// parameters, resets the terminal, sets the title and prints the card, then
+// replaces itself with stage two, which waits for a key.
+// Printing expands the card in the shell's memory, and a shell that kept that
+// copy would hold it for as long as the window naps; a new process image holds
+// nothing but its own arguments and environment, and OpenCode never sees them.
 //
 // The first byte is read by `dd`: dash has no single-byte `read`, and bash's
 // `read -n 1` switches the terminal back to signal mode, so Ctrl-C would kill
@@ -164,7 +174,10 @@ exit 1
 const singleQuoted = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`
 
 export const STUB_SCRIPT = `
-wake=$2 opencode=$3 service=$4 version=$5
+# First, before any command runs: the card and title move into this shell's
+# own parameters, so no command it starts inherits them.
+set -- "$OPENCODE_NAP_CARD" "$OPENCODE_NAP_TITLE" "$@"
+unset OPENCODE_NAP_CARD OPENCODE_NAP_TITLE
 stty sane 2>/dev/null
 # Synchronized output off first so the rest shows. Kitty keyboard stacks are
 # per screen: pop all on the alternate screen, leave it, pop all on the main one.
@@ -176,9 +189,11 @@ printf '\\033[?25h\\033[0m\\033[2J\\033[H'
 # report), so only input that comes after the card wakes the stub.
 stty raw -echo min 0 time 1 2>/dev/null
 while IFS= read -r drained; do :; done
+# OpenCode's title again, now that the alternate screen is gone.
+if [ -n "$2" ]; then printf '\\033]0;%s\\007' "$2"; fi
 printf '%s' "$1"
-shift 5
-exec /bin/sh -c ${singleQuoted(WAIT_SCRIPT)} sh "$wake" "$opencode" "$service" "$version" "$@"
+shift 2
+exec /bin/sh -c ${singleQuoted(WAIT_SCRIPT)} sh "$@"
 `
 
 export function buildStubExec(input: StubInput): StubExec {
@@ -189,12 +204,12 @@ export function buildStubExec(input: StubInput): StubExec {
       "-c",
       STUB_SCRIPT,
       "sh",
-      input.card,
       input.wakeOnFocus ? "focus" : "keys",
       input.opencodePath,
       input.service?.file ?? "",
       input.service?.version ?? "",
       ...input.args,
     ],
+    env: { OPENCODE_NAP_CARD: input.card, OPENCODE_NAP_TITLE: input.title ?? "" },
   }
 }

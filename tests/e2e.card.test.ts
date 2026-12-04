@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
 import { napCard, plainCard } from "../src/card.js"
 import { buildStubExec } from "../src/stub.js"
 import {
-  cleanup, cliVersion, createScratch, createSession, e2eEnabled, startCommand, startServer, startTuiWith, stopTuis, type Scratch,
+  callApi, cleanup, cliVersion, createScratch, createSession, e2eEnabled, startCommand, startServer, startTuiWith, stopTuis, type Scratch,
 } from "./e2e/harness.js"
 import { NapRun, SPACE, stripEscapesSince, waitUntil, Watch } from "./e2e/nap-run.js"
 import { processTree } from "./e2e/processes.js"
@@ -21,7 +21,7 @@ let server: { process: PtyProcess; url: string }
 /** The shell's resident memory once a stub with this card is napping, started like the others in this run. */
 async function stubRss(name: string, card: string): Promise<number> {
   const stub = buildStubExec({ card, wakeOnFocus: false, opencodePath: "/bin/true", args: [] })
-  const pty = await startCommand(scratch, name, [stub.file, ...stub.argv.slice(1)])
+  const pty = await startCommand(scratch, name, [stub.file, ...stub.argv.slice(1)], { env: { ...scratch.env, ...stub.env } })
   await waitUntil(() => (pty.output().includes("\x1b[?1000h") ? true : undefined), 10_000, `the ${name} stub to wait for a key`)
   await waitUntil(async () => ((await processTree(pty.pid)).count >= 2 ? true : undefined), 5_000, `the ${name} stub's reader`)
   await Bun.sleep(500)
@@ -37,6 +37,34 @@ describe.skipIf(!e2eEnabled)(`OpenCode ${cliVersion}: the nap card`, () => {
   afterEach(stopTuis, 60_000)
 
   afterAll(cleanup, 60_000)
+
+  it("sets the terminal title again after leaving the alternate screen, before and after a wake", async () => {
+    const watch = await Watch.configure(scratch, "title", { idleMinutes: 5 / 60 })
+    const title = "Fix the flaky test"
+    const created = await callApi(scratch, server.url, "POST", "/api/session", { title })
+    const tui = await startTuiWith(scratch, "title", ["--server", server.url, "-s", created.data.id, scratch.project])
+    const run = new NapRun(tui, watch)
+    // eslint-disable-next-line no-control-regex -- OSC titles are framed by terminal control characters.
+    const titleSequence = /\x1b\](?:0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g
+    const lastTitle = (text: string) => [...text.matchAll(titleSequence)].at(-1)?.[1]
+    await run.waitForWatching(1)
+    await waitUntil(() => lastTitle(tui.output()) === `OC | ${title}` ? true : undefined, 4_000, "OpenCode's session title")
+    const custom = "Review  café — 100% $HOME"
+    await watch.ask("title", custom)
+    await run.waitForNap(NAP_TIMEOUT_MS)
+
+    const output = tui.output()
+    const nap = output.lastIndexOf("\x1b[?1049l")
+    expect(lastTitle(output.slice(0, nap))).toBe(custom)
+    expect(lastTitle(output.slice(nap))).toBe(custom)
+
+    // The woken TUI sets its title before the plugin starts, so the plugin
+    // stands in the session's title, which it may do as titles are on.
+    await run.waitForInteractive(await run.wake(SPACE), 30_000)
+    await run.waitForNap(NAP_TIMEOUT_MS)
+    const again = tui.output()
+    expect(lastTitle(again.slice(again.lastIndexOf("\x1b[?1049l"))), await run.context()).toBe(`OC | ${title}`)
+  }, 90_000)
 
   it("shows the logo and message and costs the napping shell no memory", async () => {
     const watch = await Watch.configure(scratch, "card", napOptions)
