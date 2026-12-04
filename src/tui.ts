@@ -168,7 +168,7 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
         beforeNap: () => carry?.capture(),
         stillDue: () => state === "napping" && decideNow().action === "nap",
         onExec: route => log.write("napping", { rule, route }),
-        // Only the error's code: its message is up to the runtime.
+        // Only the error's code, here and when the exec fails: its message is up to the runtime.
         onRetry: error => log.once("last screen not shown: exec failed", { error: errorCode(error) }),
         execve: proc.execve,
       })
@@ -181,7 +181,7 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
     }
     if (state !== "napping") return
     if (result.status === "exec-failed") {
-      off("off: exec failed", { error: describe(result.error) })
+      off("off: exec failed", { error: errorCode(result.error) })
       return
     }
     log.once(`nap skipped: ${result.reason}`)

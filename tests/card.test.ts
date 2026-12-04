@@ -225,11 +225,27 @@ describe("huge text", () => {
       expect(Buffer.byteLength(plainCard(title, NAPPED))).toBeLessThan(1024)
     })
   }
+
+  it("keeps the home screen small with the longest title and path on a huge terminal", () => {
+    const texts = { ascii: "a", cjk: "漢", emoji: "😀", marks: "\u0301" }
+    for (const char of Object.values(texts)) {
+      for (const [width, height] of [[200, 50], [1_000, 300], [8_000, 500]]) {
+        const card = napCard(input(width, height, { title: char.repeat(10_000), directory: `/${char.repeat(10_000)}`, version: char.repeat(10_000) }))
+        expect(withoutSequences(card)).toContain(NAPPED)
+        expect(Buffer.byteLength(card)).toBeLessThan(16 * 1024)
+      }
+    }
+  })
 })
 
 describe("plainCard", () => {
   it("cuts each line to a known width and keeps when it napped and how to wake on a short screen", () => {
-    const at = (width: number, height: number, title = "Fix the flaky test") => plainCard(title, NAPPED, { width, height }).split("\r\n")
+    const at = (width: number, height: number, title = "Fix the flaky test") => {
+      const card = plainCard(title, NAPPED, { width, height })
+      // Autowrap off first, so a line drawn wider than counted cannot wrap.
+      expect(card.startsWith("\x1b[?7l")).toBe(true)
+      return card.slice("\x1b[?7l".length).split("\r\n")
+    }
     expect(at(80, 5)).toEqual(["Fix the flaky test", NAPPED, MESSAGE])
     expect(at(31, 5)).toEqual(["Fix the flaky test", NAPPED, "Napping to save memory.", "Press any key or click to wake."])
     expect(at(31, 3)).toEqual([NAPPED, "Napping to save memory.", "Press any key or click to wake."])

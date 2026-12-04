@@ -348,8 +348,10 @@ describe("startNap", () => {
     expect(fake.execs[0].env.OPENCODE_NAP_CARD).toContain("OpenCode is sleeping")
     expect(fake.execs[1].env.OPENCODE_NAP_CARD).not.toContain("OpenCode is sleeping")
     expect(messages(log)).toEqual(["watching", "terminal title setting unknown", "napping", "last screen not shown: exec failed", "off: exec failed"])
-    // Only the code is logged for the retry, never what the runtime put in the message.
+    // Only the code is logged, never what the runtime put in the message.
     expect(log.entries.find(entry => entry.message === "last screen not shown: exec failed")?.detail).toEqual({ error: "E2BIG" })
+    expect(log.entries.find(entry => entry.message === "off: exec failed")?.detail).toEqual({ error: "E2BIG" })
+    expect(JSON.stringify(log.entries)).not.toContain("secret screen text")
   })
 
   it("ac-exec-fails: an execve that throws turns the plugin off without a retry", async () => {

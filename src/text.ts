@@ -16,6 +16,8 @@ export function sanitizeText(text: string | undefined): string {
 /** The start of `text` within `max` UTF-8 bytes, cut between code points and ending in an ellipsis. */
 export function capBytes(text: string, max: number): string {
   if (Buffer.byteLength(text) <= max) return text
+  // No room for the ellipsis.
+  if (max < 3) return ""
   let bytes = 0
   let end = 0
   for (const char of text) {

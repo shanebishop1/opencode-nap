@@ -25,6 +25,7 @@ describe("capBytes", () => {
     expect(capBytes("0123456789a", 10)).toBe("0123456…")
     expect(capBytes("😀😀😀", 10)).toBe("😀…")
     expect(capBytes("é".repeat(10), 9)).toBe("ééé…")
+    expect(capBytes("abc", 2)).toBe("")
   })
 
   it("bounds screen text to a few hundred bytes", () => {

@@ -201,10 +201,13 @@ describe("stub under a terminal", () => {
     expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ESC}[?7h${ARMED}`)
   })
 
-  it("ac-terminal-clean: turns autowrap back on as soon as the card is printed, so a killed stub leaves it on", async () => {
+  it("ac-terminal-clean: turns autowrap back on as soon as the card is printed, so a stub killed while it waits leaves it on", async () => {
+    // No wake input: the run is stopped at its time limit, which kills the waiting stub.
     const run = await runStub({ card: `${ESC}[?7l${CARD}` }, [{ expect: ARMED }], 1_000)
     expect(run.timedOut).toBe(true)
     expect(run.output).toContain(`${ESC}[?7l${CARD}${ESC}[?7h${ARMED}`)
+    expect(run.output.lastIndexOf(`${ESC}[?7h`)).toBeGreaterThan(run.output.lastIndexOf(`${ESC}[?7l`))
+    expect(run.output).not.toContain("@@READY@@")
   })
 
   it("sets no title when there is none", async () => {
@@ -341,8 +344,10 @@ describe("stub under a terminal", () => {
     expect(after).toContain(`Cannot wake: ${missing} is not executable.`)
     expect(after).toContain(`  ${resumeCommand(missing, args)}\r\n`)
     expect(after.indexOf(`${ESC}[?1000l${ESC}[?1006l`)).toBeLessThan(after.indexOf("Cannot wake"))
-    expect(after.indexOf(`${ESC}[?7h`)).toBeGreaterThan(0)
-    expect(after.indexOf(`${ESC}[?7h`)).toBeLessThan(after.indexOf("Cannot wake"))
+    // The wake reset's, not the one right after the card.
+    const woken = after.slice(after.indexOf(ARMED))
+    expect(woken.indexOf(`${ESC}[?7h`)).toBeGreaterThan(0)
+    expect(woken.indexOf(`${ESC}[?7h`)).toBeLessThan(woken.indexOf("Cannot wake"))
   })
 
   it("ac-binary-missing: a directory or a file without the execute bit counts as missing", async () => {

@@ -2,6 +2,9 @@
 export const NAP_MESSAGE = ["Napping to save memory.", "Press any key or click to wake."]
 export const NAP_DETAIL = "Sessions keep running in the background."
 
+// POSIX locale modifiers that name a script, as BCP 47 script subtags.
+const SCRIPTS = new Map([["latin", "Latn"], ["cyrillic", "Cyrl"]])
+
 /**
  * The locale for times, from LC_ALL, LC_TIME or LANG as a BCP 47 tag, such as
  * de-DE for de_DE.UTF-8. Undefined for unset, C and POSIX, which mean the
@@ -9,8 +12,12 @@ export const NAP_DETAIL = "Sessions keep running in the background."
  */
 export function localeFromEnv(env: NodeJS.ProcessEnv): string | undefined {
   const raw = env.LC_ALL || env.LC_TIME || env.LANG
-  const tag = raw?.replace(/[.@].*$/, "").replace(/_/g, "-")
-  return tag && tag !== "C" && tag !== "POSIX" ? tag : undefined
+  const name = raw?.replace(/[.@].*$/, "")
+  if (!name || name === "C" || name === "POSIX") return undefined
+  // A script modifier such as sr_RS@latin names the script; others are dropped.
+  const script = SCRIPTS.get(raw?.match(/@([^.]*)/)?.[1] ?? "")
+  const [language, ...rest] = name.split("_")
+  return [language, ...(script ? [script] : []), ...rest].join("-")
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -21,7 +28,8 @@ const twoDigits = (value: number): string => String(value).padStart(2, "0")
  * "Napped Thu 2:41 PM". The weekday tells a nap from yesterday apart.
  */
 export function nappedAt(time: number, locale?: string, timeZone?: string): string {
-  if (!Number.isFinite(time)) return "Napped"
+  // A time outside what a Date can hold, such as NaN, has nothing to show.
+  if (Number.isNaN(new Date(time).getTime())) return "Napped"
   for (const tag of [locale, undefined]) {
     try {
       const format = new Intl.DateTimeFormat(tag, { weekday: "short", hour: "numeric", minute: "2-digit", timeZone })

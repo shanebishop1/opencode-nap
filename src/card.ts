@@ -22,19 +22,17 @@ export interface CardInput {
 // The longest message line and its padding; narrower gets the plain text.
 const MIN_WIDTH = 42
 const MAX_VERSION_WIDTH = 16
+const MAX_SKY_WIDTH = 120
 
 /** Where Yoga puts a child of `inner` cells centred in a column that starts at `start`. */
 const centered = (start: number, outer: number, inner: number): number => Math.round(start + (outer - inner) / 2)
-
-// No home screen comes near this many bytes; one that did gets the plain text,
-// so the screen tried after a failed exec is always small.
-const MAX_HOME_BYTES = 16 * 1024
 
 /**
  * What a terminal too small for the home screen shows: the title, when it
  * napped and the message, a line each. On a known size each line is cut to
  * the width, and lines are left out, title first, so the time and how to wake
- * still fit.
+ * still fit. Autowrap is off while they print, so a line the terminal draws
+ * wider than counted cannot wrap and scroll; the stub turns it back on.
  */
 export function plainCard(title: string | undefined, napped: string, size?: { width: number; height: number }): string {
   const shownTitle = screenText(title)
@@ -51,7 +49,7 @@ export function plainCard(title: string | undefined, napped: string, size?: { wi
     const at = kept.indexOf(drop)
     if (drop && at >= 0) kept.splice(at, 1)
   }
-  return kept.slice(-Math.max(1, size.height)).map(line => takeWidth(line, size.width)).join("\r\n")
+  return `\x1b[?7l${kept.slice(-Math.max(1, size.height)).map(line => takeWidth(line, size.width)).join("\r\n")}`
 }
 
 // The moon and stars, OpenCode's logo, then the session, when it napped and
@@ -75,7 +73,9 @@ function homeCard(input: CardInput, palette: Palette): string | undefined {
     [],
     ...message.map(muted),
   ]
-  const scene = sceneLines(palette, Math.max(...text.map(lineWidth)))
+  // The stars spread as wide as the text, up to a point, so a long path on a
+  // very wide terminal cannot make the screen large.
+  const scene = sceneLines(palette, Math.min(MAX_SKY_WIDTH, Math.max(...text.map(lineWidth))))
   const logo = logoLines(width, height, palette)
   const room = height - footerRows(width, height)
   for (const art of [[scene, logo], [scene], []]) {
@@ -102,6 +102,5 @@ function homeCard(input: CardInput, palette: Palette): string | undefined {
 
 /** The nap screen as one string for the stub to print, built from the terminal size and theme at nap time. */
 export function napCard(input: CardInput): string {
-  const home = homeCard(input, input.palette ?? defaultPalette)
-  return home && Buffer.byteLength(home) <= MAX_HOME_BYTES ? home : plainCard(input.title, input.napped, input.size)
+  return homeCard(input, input.palette ?? defaultPalette) ?? plainCard(input.title, input.napped, input.size)
 }
