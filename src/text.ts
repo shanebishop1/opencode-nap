@@ -13,6 +13,35 @@ export function sanitizeText(text: string | undefined): string {
     .trim()
 }
 
+/** The start of `text` within `max` UTF-8 bytes, cut between code points and ending in an ellipsis. */
+export function capBytes(text: string, max: number): string {
+  if (Buffer.byteLength(text) <= max) return text
+  // No room for the ellipsis.
+  if (max < 3) return ""
+  let bytes = 0
+  let end = 0
+  for (const char of text) {
+    const size = Buffer.byteLength(char)
+    // Three bytes are kept for the ellipsis.
+    if (bytes + size > max - 3) break
+    bytes += size
+    end += char.length
+  }
+  return `${text.slice(0, end)}…`
+}
+
+// Text shown on a nap screen is cut to this many bytes before it is laid
+// out, as an invisible character takes no cells but still takes bytes.
+const MAX_TEXT_BYTES = 512
+// A path can be long, but no longer than this.
+const MAX_PATH_BYTES = 4096
+
+/** Text from the session or OpenCode, bounded and made safe for a nap screen. */
+export const screenText = (text: string | undefined): string => sanitizeText(capBytes(text ?? "", MAX_TEXT_BYTES))
+
+/** A path for a nap screen, bounded and made safe. */
+export const screenPath = (text: string | undefined): string => sanitizeText(capBytes(text ?? "", MAX_PATH_BYTES))
+
 // Combining marks and format characters such as the zero width joiner.
 const ZERO_WIDTH = /^[\p{M}\p{Cf}]$/u
 const DOUBLE_WIDTH = /^(?:\p{Extended_Pictographic}|[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\u{20000}-\u{3fffd}])$/u

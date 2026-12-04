@@ -191,14 +191,23 @@ describe("stub under a terminal", () => {
   it("ac-terminal-clean: prints the card verbatim, with nothing in it interpreted", async () => {
     const card = `${ESC}[1m100%s \\n \\033 $HOME $(x) \`y\`${ESC}[0m`
     const run = await runStub({ card }, wakeSteps([{ send: SPACE }]))
-    expect(napOutput(run)).toContain(`${ESC}[H${card}${ESC}[?1000h`)
+    expect(napOutput(run)).toContain(`${ESC}[H${card}${ESC}[?7h${ESC}[?1000h`)
   })
 
   it("sets the title as text after the screen reset and before the card", async () => {
     const title = "  100% café $HOME \\033 %s"
     const run = await runStub({ title }, wakeSteps([{ send: SPACE }]))
     expect(run.timedOut).toBe(false)
-    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ARMED}`)
+    expect(napOutput(run)).toContain(`${ESC}[H${ESC}]0;${title}\x07${CARD}${ESC}[?7h${ARMED}`)
+  })
+
+  it("ac-terminal-clean: turns autowrap back on as soon as the card is printed, so a stub killed while it waits leaves it on", async () => {
+    // No wake input: the run is stopped at its time limit, which kills the waiting stub.
+    const run = await runStub({ card: `${ESC}[?7l${CARD}` }, [{ expect: ARMED }], 1_000)
+    expect(run.timedOut).toBe(true)
+    expect(run.output).toContain(`${ESC}[?7l${CARD}${ESC}[?7h${ARMED}`)
+    expect(run.output.lastIndexOf(`${ESC}[?7h`)).toBeGreaterThan(run.output.lastIndexOf(`${ESC}[?7l`))
+    expect(run.output).not.toContain("@@READY@@")
   })
 
   it("sets no title when there is none", async () => {
@@ -242,12 +251,13 @@ describe("stub under a terminal", () => {
     expect(lines.filter(line => line.trim().includes(" "))).toEqual([])
   })
 
-  it("ac-terminal-clean: clears the card's colours and screen before OpenCode starts", async () => {
+  it("ac-terminal-clean: clears the card's colours, screen and autowrap off before OpenCode starts", async () => {
     const run = await runStub({}, wakeSteps([{ send: SPACE }]))
     const woken = run.output.slice(run.output.indexOf(ARMED))
+    const reset = `${ESC}[0m${ESC}[?25h${ESC}[?7h${ESC}[2J${ESC}[H`
     expect(woken).toContain(`${ESC}[?1000l${ESC}[?1006l`)
-    expect(woken.indexOf(`${ESC}[0m${ESC}[?25h${ESC}[2J${ESC}[H`)).toBeGreaterThan(woken.indexOf(`${ESC}[?1000l`))
-    expect(woken.indexOf(`${ESC}[0m${ESC}[?25h${ESC}[2J${ESC}[H`)).toBeLessThan(woken.indexOf("@@READY@@"))
+    expect(woken.indexOf(reset)).toBeGreaterThan(woken.indexOf(`${ESC}[?1000l`))
+    expect(woken.indexOf(reset)).toBeLessThan(woken.indexOf("@@READY@@"))
   })
 
   it("ac-wake-key: a key wakes OpenCode with exactly its arguments and environment", async () => {
@@ -334,6 +344,10 @@ describe("stub under a terminal", () => {
     expect(after).toContain(`Cannot wake: ${missing} is not executable.`)
     expect(after).toContain(`  ${resumeCommand(missing, args)}\r\n`)
     expect(after.indexOf(`${ESC}[?1000l${ESC}[?1006l`)).toBeLessThan(after.indexOf("Cannot wake"))
+    // The wake reset's, not the one right after the card.
+    const woken = after.slice(after.indexOf(ARMED))
+    expect(woken.indexOf(`${ESC}[?7h`)).toBeGreaterThan(0)
+    expect(woken.indexOf(`${ESC}[?7h`)).toBeLessThan(woken.indexOf("Cannot wake"))
   })
 
   it("ac-binary-missing: a directory or a file without the execute bit counts as missing", async () => {

@@ -82,8 +82,8 @@ done
 printf '\\033[?1000l\\033[?1006l\\033[?1004l'
 stty min 0 time 1 2>/dev/null
 while IFS= read -r drained; do :; done
-# The card's colours and hidden cursor must not outlive it.
-printf '\\033[0m\\033[?25h\\033[2J\\033[H'
+# The card's colours, hidden cursor and autowrap off must not outlive it.
+printf '\\033[0m\\033[?25h\\033[?7h\\033[2J\\033[H'
 stty sane 2>/dev/null
 field() {
   quoted=
@@ -192,6 +192,9 @@ while IFS= read -r drained; do :; done
 # OpenCode's title again, now that the alternate screen is gone.
 if [ -n "$2" ]; then printf '\\033]0;%s\\007' "$2"; fi
 printf '%s' "$1"
+# The card turns autowrap off while it draws; on again at once, so a stub
+# that is killed cannot leave it off.
+printf '\\033[?7h'
 shift 2
 exec /bin/sh -c ${singleQuoted(WAIT_SCRIPT)} sh "$@"
 `

@@ -5,7 +5,7 @@ import { directoryResolver } from "./directory.js"
 import { createDraftCarry, restoreDraft, type DraftRestore } from "./draft.js"
 import { createFocusSource, type FocusSource } from "./focus.js"
 import { checkGuards } from "./guards.js"
-import { hostCard } from "./host-card.js"
+import { hostCards } from "./host-card.js"
 import { createIdleSource, type IdleSource } from "./idle.js"
 import { createLog, type Log } from "./log.js"
 import { park } from "./park.js"
@@ -24,6 +24,11 @@ const TERMINAL_HANDED_OFF = "the terminal is handed to another program"
 const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+
+const errorCode = (error: unknown): string => {
+  const code = isRecord(error) ? error.code ?? error.name : undefined
+  return typeof code === "string" ? code : "unknown"
+}
 
 const rendererOf = (context: unknown): unknown => {
   try {
@@ -149,7 +154,7 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
           const session = host.data.session.get(sessionID)
           return { title: session?.title, directory: session?.location?.directory }
         },
-        card: session => hostCard(context, proc, session),
+        cards: session => hostCards(context, proc, session, { showLastScreen: options.showLastScreen, log }),
         terminalTitle: session => {
           const setting = terminalTitleSetting(context)
           if (setting === "unknown") log.once("terminal title setting unknown")
@@ -163,6 +168,8 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
         beforeNap: () => carry?.capture(),
         stillDue: () => state === "napping" && decideNow().action === "nap",
         onExec: route => log.write("napping", { rule, route }),
+        // Only the error's code, here and when the exec fails: its message is up to the runtime.
+        onRetry: error => log.once("last screen not shown: exec failed", { error: errorCode(error) }),
         execve: proc.execve,
       })
     } catch (error) {
@@ -174,7 +181,7 @@ export function startNap(context: unknown, rawOptions: unknown, log: Log, proc: 
     }
     if (state !== "napping") return
     if (result.status === "exec-failed") {
-      off("off: exec failed", { error: describe(result.error) })
+      off("off: exec failed", { error: errorCode(result.error) })
       return
     }
     log.once(`nap skipped: ${result.reason}`)

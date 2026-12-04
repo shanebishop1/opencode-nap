@@ -29,7 +29,7 @@ describe("park", () => {
       home: "/home/me",
       serverVersion: "2.2.7",
       session: () => ({ title: "Title", directory: "/work/project" }),
-      card: session => `card for ${String(session.title)} in ${String(session.directory)}`,
+      cards: session => [`card for ${String(session.title)} in ${String(session.directory)}`],
       terminalTitle: session => `OC | ${String(session.title)}`,
       wakeOnFocus: false,
       stillDue: () => true,
@@ -72,12 +72,16 @@ describe("park", () => {
     expect(parkInput.calls).toHaveLength(0)
   })
 
-  it("saves the draft before the final due check and exec", () => {
+  it("saves the draft and builds the screens before the final due check and exec", () => {
     const order: string[] = []
     const parkInput = input({
       beforeNap: () => {
         order.push("beforeNap")
         return undefined
+      },
+      cards: () => {
+        order.push("cards")
+        return ["card"]
       },
       stillDue: () => {
         order.push("stillDue")
@@ -86,7 +90,41 @@ describe("park", () => {
       execve: () => { order.push("execve") },
     })
     park(parkInput)
-    expect(order).toEqual(["beforeNap", "stillDue", "execve"])
+    expect(order).toEqual(["beforeNap", "cards", "stillDue", "execve"])
+  })
+
+  it("tries the last screen once when the exec with the first fails, without saving the draft again", () => {
+    const retried: unknown[] = []
+    let saves = 0
+    const parkInput = input({
+      cards: () => ["large", "small"],
+      beforeNap: () => { saves++; return { DRAFT: "file" } },
+      onRetry: error => retried.push(error),
+    })
+    expect(park(parkInput)).toEqual({ status: "exec-failed", error: new Error("ENOENT") })
+    expect(parkInput.calls.map(call => (call[2] as NodeJS.ProcessEnv).OPENCODE_NAP_CARD)).toEqual(["large", "small"])
+    expect(parkInput.calls.map(call => (call[2] as NodeJS.ProcessEnv).DRAFT)).toEqual(["file", "file"])
+    expect(saves).toBe(1)
+    expect(retried).toEqual([new Error("ENOENT")])
+  })
+
+  it("checks the nap is still due before the retry", () => {
+    let checks = 0
+    const parkInput = input({ cards: () => ["large", "small"], stillDue: () => ++checks === 1 })
+    expect(park(parkInput)).toEqual({ status: "skipped", reason: "no longer due before retrying the exec" })
+    expect(parkInput.calls).toHaveLength(1)
+  })
+
+  it("skips without a screen to show", () => {
+    const parkInput = input({ cards: () => [] })
+    expect(park(parkInput)).toEqual({ status: "skipped", reason: "no nap screen" })
+    expect(parkInput.calls).toHaveLength(0)
+  })
+
+  it("does not retry with a single screen", () => {
+    const parkInput = input({ onRetry: () => { throw new Error("unexpected retry") } })
+    park(parkInput)
+    expect(parkInput.calls).toHaveLength(1)
   })
 
   it("does not exec if the nap is no longer due after capture", () => {

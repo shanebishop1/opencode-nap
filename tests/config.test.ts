@@ -2,13 +2,14 @@ import { describe, expect, it } from "bun:test"
 import { defaults, parseOptions } from "../src/config.js"
 
 describe("defaults", () => {
-  it("naps after fifteen idle minutes, keeps the draft, and does not nap on blur", () => {
+  it("naps after fifteen idle minutes, keeps the draft, shows the home screen, and does not nap on blur", () => {
     expect(defaults).toEqual({
       enabled: true,
       idleMinutes: 15,
       napOnBlur: false,
       blurIdleMinutes: undefined,
       carryDraft: true,
+      showLastScreen: false,
       debugLogFile: undefined,
     })
   })
@@ -27,6 +28,7 @@ describe("parseOptions", () => {
     expect(parseOptions({ napOnBlur: true })).toEqual({ ok: true, options: { ...defaults, napOnBlur: true } })
     expect(parseOptions({ blurIdleMinutes: 5 })).toEqual({ ok: true, options: { ...defaults, blurIdleMinutes: 5 } })
     expect(parseOptions({ carryDraft: false })).toEqual({ ok: true, options: { ...defaults, carryDraft: false } })
+    expect(parseOptions({ showLastScreen: true })).toEqual({ ok: true, options: { ...defaults, showLastScreen: true } })
     expect(parseOptions({ debugLogFile: "/tmp/nap.log" })).toEqual({
       ok: true,
       options: { ...defaults, debugLogFile: "/tmp/nap.log" },
@@ -34,7 +36,7 @@ describe("parseOptions", () => {
   })
 
   it("rejects non-boolean values for boolean options", () => {
-    for (const raw of [{ enabled: "yes" }, { napOnBlur: 1 }, { carryDraft: null }]) {
+    for (const raw of [{ enabled: "yes" }, { napOnBlur: 1 }, { carryDraft: null }, { showLastScreen: "on" }]) {
       const result = parseOptions(raw)
       expect(result.ok).toBe(false)
     }
@@ -45,6 +47,10 @@ describe("parseOptions", () => {
     expect(parseOptions({ carryDraft: "no" })).toEqual({
       ok: false,
       message: 'invalid option "carryDraft": must be true or false',
+    })
+    expect(parseOptions({ showLastScreen: 1 })).toEqual({
+      ok: false,
+      message: 'invalid option "showLastScreen": must be true or false',
     })
   })
 

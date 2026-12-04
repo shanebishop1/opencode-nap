@@ -9,6 +9,7 @@ export interface Grid {
   cells: Cell[][]
   cursor: { row: number; col: number }
   cursorVisible: boolean
+  autowrap: boolean
   /** The characters of a row, trailing spaces trimmed. */
   text(row: number): string
 }
@@ -53,6 +54,7 @@ export function playCard(card: string, width: number, height: number): Grid {
   const style = { fg: undefined as string | undefined, bg: undefined as string | undefined, bold: false }
   const cursor = { row: 0, col: 0 }
   let cursorVisible = true
+  let autowrap = true
   for (const [, parameters, final, text] of card.matchAll(TOKEN)) {
     if (text !== undefined) {
       for (const char of text) cells[cursor.row][cursor.col++] = { char, ...style }
@@ -63,7 +65,8 @@ export function playCard(card: string, width: number, height: number): Grid {
     } else if (final === "J" && parameters === "2") {
       for (const row of cells) row.fill({ char: " ", fg: style.fg, bg: style.bg, bold: false })
     } else if (parameters === "?25" && (final === "l" || final === "h")) cursorVisible = final === "h"
+    else if (parameters === "?7" && (final === "l" || final === "h")) autowrap = final === "h"
     else throw new Error(`unexpected sequence ${JSON.stringify(parameters + final)}`)
   }
-  return { cells, cursor, cursorVisible, text: row => cells[row].map(cell => cell.char).join("").trimEnd() }
+  return { cells, cursor, cursorVisible, autowrap, text: row => cells[row].map(cell => cell.char).join("").trimEnd() }
 }

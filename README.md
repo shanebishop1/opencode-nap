@@ -48,6 +48,7 @@ Use the object form in the same file to set options:
 | `napOnBlur`       | `false` | Nap a couple of seconds after the terminal loses focus.                          |
 | `blurIdleMinutes` | unset   | A shorter idle time that applies while the terminal is unfocused.                |
 | `carryDraft`      | `true`  | Bring back unsent prompt text after a nap.                                       |
+| `showLastScreen`  | `false` | Show the window's last screen, dimmed, behind the nap note, instead of the logo. |
 | `enabled`         | `true`  | Set to `false` to turn the plugin off without removing it.                       |
 | `debugLogFile`    | unset   | Absolute path of a diagnostic log. It never contains prompt text.                |
 
@@ -55,7 +56,7 @@ Input means a key press, a paste or mouse input. The focus options need a termin
 
 ## How it works
 
-When a window has been idle long enough, the OpenCode process replaces itself with a tiny shell script that waits. It first draws OpenCode's logo in your theme's colours, with the working directory and a short note that the window is napping. The screen is drawn once, so it stays as it was if you resize the terminal or change the theme while the window naps; a terminal too small for it gets a line of plain text. The tab or window title is usually kept as OpenCode last set it. It is left alone when terminal titles are off in OpenCode, or when the plugin cannot tell whether they are on and has not seen OpenCode set one, and OpenCode sets its own again when it wakes. Press any key or click to wake it: OpenCode starts again in the same window and opens the same session. The key you pressed is not sent to OpenCode.
+When a window has been idle long enough, the OpenCode process replaces itself with a tiny shell script that waits. It first draws a sleeping moon among stars and OpenCode's logo in your theme's colours, with the session's title, the working directory, the time it napped and a short note that the window is napping. With `showLastScreen` on, it draws the window's last screen instead, dimmed toward your theme's background, with the moon, the session's title, the time and the note in a box near the top. That screen is a still picture taken at nap time, not a live view, and it falls back to the logo when it cannot be read, would be too large to hand over, leaves no room for the note, or the theme's background is transparent. The screen is drawn once, so it stays as it was if you resize the terminal or change the theme while the window naps; a short terminal leaves out the logo and then the moon, and one too small for the rest gets a few lines of plain text. The tab or window title is usually kept as OpenCode last set it. It is left alone when terminal titles are off in OpenCode, or when the plugin cannot tell whether they are on and has not seen OpenCode set one, and OpenCode sets its own again when it wakes. Press any key or click to wake it: OpenCode starts again in the same window and opens the same session. The key you pressed is not sent to OpenCode.
 
 Waking takes a second or two. A running session carries on in the server the whole time, and a permission or question prompt that comes up while the window naps is waiting for you when it wakes.
 
